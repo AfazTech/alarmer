@@ -3,11 +3,11 @@
 All items start incomplete. Do not mark a checkbox until the feature works and its acceptance evidence is recorded. Phases may be split into small vertical slices, but dependencies and quality gates must be respected. The repository currently contains documentation only; there are no implementation or test results yet.
 
 ## P0 — Foundation
-- [ ] Bootstrap supported Laravel/PHP stack, lock dependencies, configure environment and Compose (database, Redis, web, worker, scheduler).
+- [ ] Bootstrap supported Laravel/PHP stack, lock dependencies, configure environment and Compose (MariaDB, Redis, web, worker, scheduler).
 - [ ] Create modular conventions, shared contracts, CI, formatter/static analysis, test suite and ADR log.
 - [ ] Implement owner setup, authentication, workspace membership, RBAC, scoped API tokens; registration disabled by default.
 - [ ] Establish app shell, health endpoints, secret handling, audit baseline and migrations.
-Gate: clean install documented; automated tests prove cross-workspace authorization; CI runs build/tests; no real credentials.
+Gate: clean install documented; automated tests prove cross-workspace authorization; CI runs build/tests, including MariaDB integration; no real credentials.
 
 ## P1 — Reliable vertical slice
 - [ ] Implement native API and webhook source, authenticated durable ingress, canonical contract and transactional outbox.
