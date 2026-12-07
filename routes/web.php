@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ReadinessController;
+use App\Modules\Adapters\Presentation\AdapterController;
 use App\Modules\Identity\Presentation\MemberController;
 use App\Modules\Identity\Presentation\SessionController;
 use App\Modules\Identity\Presentation\WorkspaceController;
@@ -21,6 +22,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/workspaces/{workspace}/sources', [SourceController::class, 'store'])->name('sources.store');
     Route::post('/workspaces/{workspace}/sources/{source}/rotate', [SourceController::class, 'rotate'])->name('sources.rotate');
     Route::post('/workspaces/{workspace}/sources/{source}/toggle', [SourceController::class, 'toggle'])->name('sources.toggle');
+    Route::get('/workspaces/{workspace}/adapters', [AdapterController::class, 'index'])->name('adapters.index');
+    Route::post('/workspaces/{workspace}/adapters', [AdapterController::class, 'publish'])->name('adapters.publish')->middleware('throttle:30,1');
+    Route::post('/workspaces/{workspace}/adapters/preview', [AdapterController::class, 'preview'])->name('adapters.preview')->middleware('throttle:30,1');
+    Route::get('/workspaces/{workspace}/adapters/{version}/export', [AdapterController::class, 'export'])->name('adapters.export');
+    Route::post('/workspaces/{workspace}/sources/{source}/adapter', [AdapterController::class, 'bind'])->name('sources.adapter');
     Route::post('/workspaces/{workspace}/members', [MemberController::class, 'store'])->name('members.store');
     Route::delete('/workspaces/{workspace}/members/{member}', [MemberController::class, 'destroy'])->whereNumber('member')->name('members.destroy');
     Route::post('/workspaces/{workspace}/keys', [WorkspaceController::class, 'issue'])->name('keys.issue')->middleware('throttle:10,1');

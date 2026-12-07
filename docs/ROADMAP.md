@@ -11,7 +11,7 @@ Gate: PASSED on 2026-12-07 ([CI run 47775839128](https://github.com/AfazTech/ala
 
 ## P1 — Reliable vertical slice
 - [x] Implement native API and webhook source, authenticated durable ingress, canonical contract and transactional outbox. See [ingress evidence](INGRESS.md).
-- [ ] Implement versioned adapters, built-in initial mapping and custom mapping with preview.
+- [x] Implement versioned adapters, built-in initial mapping and custom mapping with preview. See [adapter evidence](ADAPTERS.md).
 - [ ] Implement alert lifecycle, deduplication, correlation identity and timeline.
 - [ ] Implement basic versioned rules (typed conditions, routing), provider/destination contracts and Telegram/email/webhook initial drivers.
 - [ ] Implement queue workers, durable attempts, retry/backoff, failure tracking, idempotency, rate limits and basic UI/API.

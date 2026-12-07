@@ -6,7 +6,7 @@ Alarmer receives alerts from external sources or schedules, normalizes them, eva
 
 ## Project status
 
-P0 foundation is complete and verified . See [installation](docs/INSTALL.md) and [verification status](docs/FOUNDATION-STATUS.md). P1 is in progress: native API and canonical webhook ingestion, source management and durable outbox are implemented. See [ingress documentation](docs/INGRESS.md). Rule evaluation and notification delivery are pending.
+P0 foundation is complete and verified. See [installation](docs/INSTALL.md) and [verification status](docs/FOUNDATION-STATUS.md). P1 is in progress: native API and mapped webhook ingestion, source management, versioned adapters with preview and durable outbox are implemented. See [ingress documentation](docs/INGRESS.md). See [adapter documentation](docs/ADAPTERS.md). Rule evaluation and notification delivery are pending.
 
 ## Development documentation
 

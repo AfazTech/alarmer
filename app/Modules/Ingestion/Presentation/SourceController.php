@@ -21,7 +21,9 @@ final class SourceController
         $role = $this->access->role($request->user(), $workspace);
         abort_unless($role, 403);
         $manage = in_array($role, [MembershipRole::Owner, MembershipRole::Admin], true);
-        $sources = DB::table('sources')->where('workspace_id', $workspace)->select('id', 'name', 'transport', 'enabled')->orderBy('name')->orderBy('id')->paginate(25, pageName: 'sources');
+        $sources = DB::table('sources as s')->leftJoin('source_adapter_bindings as b', function ($join): void {
+            $join->on('b.workspace_id', '=', 's.workspace_id')->on('b.source_id', '=', 's.id');
+        })->where('s.workspace_id', $workspace)->select('s.id', 's.name', 's.transport', 's.enabled', 'b.adapter_version_id')->orderBy('s.name')->orderBy('s.id')->paginate(25, pageName: 'sources');
         $events = DB::table('ingress_events')->where('workspace_id', $workspace)->select('id', 'source_id', 'external_event_id', 'state', 'received_at')->orderByDesc('received_at')->orderByDesc('id')->paginate(25, pageName: 'events');
 
         return Inertia::render('Sources', compact('workspace', 'manage', 'sources', 'events'));
