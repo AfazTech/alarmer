@@ -19,7 +19,7 @@ Gate: PASSED on 2026-12-07 in the isolated Netherlands MariaDB/Redis test enviro
 
 ## P2 — Policy and scheduler
 - [x] Implement cron, interval and one-time scheduled sources; durable scheduler, timezone/DST/missed-run rules. See [scheduler evidence](SCHEDULING.md).
-- [ ] Implement delays, grouping, silence/maintenance, repeat, escalation, acknowledgement and all resolution modes.
+- [ ] Implement delays, grouping, silence/maintenance, repeat, escalation, acknowledgement and all resolution modes. Partial: [linear timed policy and alert actions](POLICY.md) implemented and tested; grouping, maintenance and additional resolution modes remain.
 - [ ] Implement failover, cancellation, priority and storm controls.
 - [ ] Implement form builder, visual builder, shared graph validator and immutable version publishing/rollback.
 - [ ] Implement template library and inline templates, channel-aware preview.

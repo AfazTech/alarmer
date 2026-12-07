@@ -3,11 +3,13 @@
 namespace App\Modules\Alerts\Presentation;
 
 use App\Contracts\WorkspaceAuthorization;
+use App\Modules\Alerts\Application\AlertActions;
 use App\Modules\Alerts\Application\EvaluateEvent;
 use App\Modules\Delivery\Application\Destinations;
 use App\Modules\Identity\Application\ApiKeys;
 use App\Modules\Identity\Domain\MembershipRole;
 use App\Modules\Rules\Application\Rules;
+use App\Modules\Rules\Domain\LinearPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,7 +19,7 @@ use Inertia\Response;
 
 final class AlertController
 {
-    public function __construct(private WorkspaceAuthorization $access, private ApiKeys $keys, private Rules $rules, private Destinations $destinations, private EvaluateEvent $engine) {}
+    public function __construct(private WorkspaceAuthorization $access, private ApiKeys $keys, private Rules $rules, private Destinations $destinations, private EvaluateEvent $engine, private AlertActions $actions) {}
 
     public function index(Request $request, string $workspace): Response
     {
@@ -42,6 +44,9 @@ final class AlertController
         abort_unless($role, 403);
         $operate = $role !== MembershipRole::Viewer;
         $data = $this->detail($workspace, $alert);
+        $permissions = $data['actions'];
+        $data['canAcknowledge'] = in_array($role->value, $permissions['acknowledge'], true);
+        $data['canSilence'] = in_array($role->value, $permissions['silence'], true);
 
         return Inertia::render('AlertDetail', ['workspace' => $workspace, 'operate' => $operate] + $data);
     }
@@ -79,6 +84,14 @@ final class AlertController
         return redirect()->route('alerts.show', [$workspace, $alert]);
     }
 
+    public function action(Request $request, string $workspace, string $alert, string $action): RedirectResponse
+    {
+        $data = $request->validate(['minutes' => ($action === 'silence' ? 'required' : 'nullable').'|integer|min:1|max:10080']);
+        $this->actions->apply($request->user(), $workspace, $alert, $action, isset($data['minutes']) ? (int) $data['minutes'] : null);
+
+        return redirect()->route('alerts.show', [$workspace, $alert]);
+    }
+
     public function publish(Request $request, string $workspace): RedirectResponse
     {
         $this->rules->authorize($request->user(), $workspace);
@@ -111,7 +124,7 @@ final class AlertController
 
     private function alerts(string $workspace, ?string $state)
     {
-        return DB::table('alerts')->where('workspace_id', $workspace)->when($state, fn ($q) => $q->where('state', $state))->select('id', 'rule_id', 'rule_version_id', 'title', 'severity', 'state', 'occurrences', 'created_at', 'resolved_at')->orderByDesc('id');
+        return DB::table('alerts')->where('workspace_id', $workspace)->when($state, fn ($q) => $q->where('state', $state))->select('id', 'rule_id', 'rule_version_id', 'title', 'severity', 'state', 'occurrences', 'created_at', 'resolved_at', 'acknowledged_at', 'acknowledged_by', 'silenced_until')->orderByDesc('id');
     }
 
     private function detail(string $workspace, string $id): array
@@ -119,15 +132,17 @@ final class AlertController
         $alert = $this->alerts($workspace, null)->where('id', $id)->first();
         abort_unless($alert, 404);
         $version = DB::table('rule_versions')->where('workspace_id', $workspace)->where('id', $alert->rule_version_id)->first();
-        $manual = json_decode($version->definition, true, flags: JSON_THROW_ON_ERROR)['resolve']['manual'];
+        $definition = json_decode($version->definition, true, flags: JSON_THROW_ON_ERROR);
+        $manual = $definition['resolve']['manual'];
+        $actions = LinearPolicy::actions($definition);
         $timeline = DB::table('alert_timeline')->where('workspace_id', $workspace)->where('alert_id', $alert->id)->select('id', 'action', 'event_id', 'details', 'created_at')->orderByDesc('id')->paginate(25, pageName: 'timeline')->withQueryString();
         $deliveries = DB::table('deliveries as d')->join('destinations as t', function ($join): void {
             $join->on('d.workspace_id', '=', 't.workspace_id')->on('d.destination_id', '=', 't.id');
-        })->where('d.workspace_id', $workspace)->where('d.alert_id', $alert->id)->select('d.id', 't.name', 't.channel', 'd.state', 'd.attempt_count', 'd.max_attempts', 'd.due_at')->orderBy('d.id')->get();
+        })->where('d.workspace_id', $workspace)->where('d.alert_id', $alert->id)->select('d.id', 't.name', 't.channel', 'd.state', 'd.attempt_count', 'd.max_attempts', 'd.due_at', 'd.step_key', 'd.stop_on_ack', 'd.respect_silence')->orderBy('d.id')->get();
         $attempts = DB::table('delivery_attempts as a')->join('deliveries as d', function ($join): void {
             $join->on('a.workspace_id', '=', 'd.workspace_id')->on('a.delivery_id', '=', 'd.id');
         })->where('d.workspace_id', $workspace)->where('d.alert_id', $alert->id)->select('a.id', 'a.delivery_id', 'a.number', 'a.state', 'a.error_code', 'a.provider_id', 'a.started_at', 'a.finished_at')->orderByDesc('a.id')->paginate(25, pageName: 'attempts')->withQueryString();
 
-        return compact('alert', 'manual', 'timeline', 'deliveries', 'attempts');
+        return compact('alert', 'manual', 'actions', 'timeline', 'deliveries', 'attempts');
     }
 }

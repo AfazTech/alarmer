@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Modules\Identity\Application\Audit;
 use App\Modules\Identity\Domain\MembershipRole;
 use App\Modules\Rules\Domain\Conditions;
+use App\Modules\Rules\Domain\LinearPolicy;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -27,24 +28,16 @@ final class Rules
         }
         validator(['name' => $name, 'd' => $definition], [
             'name' => 'required|string|max:100',
-            'd' => 'required|array:schema_version,sources,match,identity,entry,nodes,resolve,retry',
+            'd' => 'required|array:schema_version,sources,match,identity,entry,nodes,resolve,retry,actions',
             'd.schema_version' => 'required|in:1.0',
             'd.sources' => 'required|array|size:1',
             'd.sources.0' => 'required|string|size:26',
             'd.match' => 'required|array',
             'd.identity' => 'required|array|min:1|max:5',
             'd.identity.*' => 'required|string|distinct',
-            'd.entry' => 'required|in:notify',
-            'd.nodes' => 'required|array|size:2',
-            'd.nodes.0' => 'required|array:id,kind,destinations,next',
-            'd.nodes.0.id' => 'required|in:notify',
-            'd.nodes.0.kind' => 'required|in:notification',
-            'd.nodes.0.destinations' => 'required|array|min:1|max:10',
-            'd.nodes.0.destinations.*' => 'required|string|size:26|distinct',
-            'd.nodes.0.next' => 'required|in:end',
-            'd.nodes.1' => 'required|array:id,kind',
-            'd.nodes.1.id' => 'required|in:end',
-            'd.nodes.1.kind' => 'required|in:finish',
+            'd.entry' => 'required|string|max:48',
+            'd.nodes' => 'required|array|min:2|max:24',
+            'd.actions' => 'sometimes|array',
             'd.resolve' => 'required|array:automatic_recovery,manual',
             'd.resolve.automatic_recovery' => 'required|boolean',
             'd.resolve.manual' => 'required|boolean',
@@ -55,7 +48,9 @@ final class Rules
         foreach (['sources', 'identity', 'nodes'] as $list) {
             abort_unless(array_is_list($definition[$list]), 422, 'Expected a JSON list.');
         }
-        abort_unless(array_is_list($definition['nodes'][0]['destinations']), 422, 'Expected a destination list.');
+        $steps = LinearPolicy::compile($definition);
+        $definition['actions'] = LinearPolicy::actions($definition);
+        $destinations = array_values(array_unique(array_column($steps, 'destination')));
         Conditions::validate($definition['match']);
         foreach ($definition['identity'] as $path) {
             if (! Conditions::validPath($path) || in_array($path, ['event_id', 'status', 'severity', 'title', 'message'], true)) {
@@ -67,11 +62,10 @@ final class Rules
         $source = $definition['sources'][0];
         $identity = json_encode($definition['identity'], JSON_THROW_ON_ERROR);
 
-        return DB::transaction(function () use ($actor, $workspace, $name, $definition, $ruleId, $source, $identity): string {
+        return DB::transaction(function () use ($actor, $workspace, $name, $definition, $ruleId, $source, $identity, $destinations): string {
             DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
             $this->authorize($actor, $workspace);
             abort_unless(DB::table('sources')->where('workspace_id', $workspace)->where('id', $source)->exists(), 422, 'Invalid source.');
-            $destinations = $definition['nodes'][0]['destinations'];
             abort_unless(DB::table('destinations')->where('workspace_id', $workspace)->whereIn('id', $destinations)->count() === count($destinations), 422, 'Invalid destination.');
             $revision = 1;
             if ($ruleId === null) {

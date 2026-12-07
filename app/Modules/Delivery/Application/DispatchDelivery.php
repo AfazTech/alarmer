@@ -43,6 +43,17 @@ final class DispatchDelivery
 
                 return null;
             }
+            if ($delivery->stop_on_ack && $alert->acknowledged_at) {
+                $this->state($workspace, $id, 'cancelled');
+                $this->timeline->record($workspace, $delivery->alert_id, 'delivery.cancelled', details: ['delivery_id' => $id, 'reason' => 'acknowledged']);
+
+                return null;
+            }
+            if ($delivery->respect_silence && $alert->silenced_until && Carbon::parse($alert->silenced_until)->gt(now())) {
+                DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $id)->update(['lease_until' => $alert->silenced_until]);
+
+                return null;
+            }
             if ($destination->next_send_at && Carbon::parse($destination->next_send_at)->gt(now())) {
                 DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $id)->update(['due_at' => $destination->next_send_at, 'lease_until' => null]);
 
@@ -88,8 +99,8 @@ final class DispatchDelivery
             $state = $outcome->state;
             $due = now();
             if ($state === 'retryable_failure') {
-                $active = DB::table('alerts')->where('workspace_id', $workspace)->where('id', $delivery->alert_id)->where('state', 'active')->exists();
-                if (! $active) {
+                $active = DB::table('alerts')->where('workspace_id', $workspace)->where('id', $delivery->alert_id)->where('state', 'active')->first();
+                if (! $active || ($current->stop_on_ack && $active->acknowledged_at)) {
                     $state = 'cancelled';
                 } elseif ($number >= $delivery->max_attempts) {
                     $state = 'permanent_failure';

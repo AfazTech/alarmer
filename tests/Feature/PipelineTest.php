@@ -77,6 +77,91 @@ class PipelineTest extends TestCase
         return $provider;
     }
 
+    public function test_delayed_escalation_repeat_and_acknowledgement(): void
+    {
+        [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $definition['actions'] = ['acknowledge' => ['owner', 'operator'], 'silence' => ['owner']];
+        $definition['nodes'] = [
+            ['id' => 'notify', 'kind' => 'notification', 'destinations' => [$destination], 'next' => 'wait'],
+            ['id' => 'wait', 'kind' => 'delay', 'seconds' => 300, 'next' => 'escalate'],
+            ['id' => 'escalate', 'kind' => 'notification', 'destinations' => [$destination], 'stop_on_ack' => true, 'repeat' => ['count' => 3, 'interval_seconds' => 60], 'next' => 'end'],
+            ['id' => 'end', 'kind' => 'finish'],
+        ];
+        app(Rules::class)->publish($owner, $workspace->id, 'Policy', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'policy-event', '2026-12-07T10:00:00Z');
+        $alert = DB::table('alerts')->first();
+        $this->assertDatabaseCount('deliveries', 4);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertCount(1, $fake->calls);
+        $this->travel(299)->seconds();
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        $this->travel(1)->seconds();
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertCount(2, $fake->calls);
+        $this->assertNotSame($fake->calls[0][3], $fake->calls[1][3]);
+        $path = '/workspaces/'.$workspace->id.'/alerts/'.$alert->id.'/actions/acknowledge';
+        $viewer = User::create(['name' => 'Viewer', 'email' => 'viewer@example.invalid', 'password' => 'test-password']);
+        DB::table('memberships')->insert(['workspace_id' => $workspace->id, 'user_id' => $viewer->id, 'role' => 'viewer']);
+        $this->actingAs($viewer)->post($path)->assertForbidden();
+        $this->actingAs($owner)->post($path)->assertRedirect();
+        $this->post($path)->assertRedirect();
+        $this->assertDatabaseHas('alerts', ['id' => $alert->id, 'state' => 'active', 'acknowledged_by' => $owner->id]);
+        $this->assertSame(2, DB::table('deliveries')->where('state', 'cancelled')->count());
+        $this->assertSame(1, DB::table('alert_timeline')->where('action', 'acknowledged')->count());
+        $this->travel(120)->seconds();
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        $this->assertCount(2, $fake->calls);
+    }
+
+    public function test_silence_defers_only_configured_steps_and_can_be_removed(): void
+    {
+        [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $definition['actions'] = ['silence' => ['owner']];
+        $definition['nodes'] = [
+            ['id' => 'notify', 'kind' => 'notification', 'destinations' => [$destination], 'next' => 'urgent'],
+            ['id' => 'urgent', 'kind' => 'notification', 'destinations' => [$destination], 'respect_silence' => false, 'next' => 'end'],
+            ['id' => 'end', 'kind' => 'finish'],
+        ];
+        app(Rules::class)->publish($owner, $workspace->id, 'Silence', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'silence-event', '2026-12-07T10:00:00Z');
+        $alert = DB::table('alerts')->first();
+        $base = '/workspaces/'.$workspace->id.'/alerts/'.$alert->id.'/actions/';
+        $this->actingAs($owner)->post($base.'silence', ['minutes' => 10])->assertRedirect();
+        $this->post($base.'acknowledge')->assertForbidden();
+        $this->assertSame(2, app(DeliveryRelay::class)->run());
+        $this->assertCount(1, $fake->calls);
+        $this->assertDatabaseHas('deliveries', ['step_key' => 'urgent:0', 'state' => 'accepted']);
+        $this->assertDatabaseHas('deliveries', ['step_key' => 'notify:0', 'state' => 'queued']);
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        $this->travel(2)->seconds();
+        $this->post($base.'unsilence')->assertRedirect();
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertDatabaseHas('deliveries', ['step_key' => 'notify:0', 'state' => 'accepted']);
+        $this->assertCount(2, $fake->calls);
+        $this->assertDatabaseHas('alerts', ['id' => $alert->id, 'silenced_until' => null]);
+    }
+
+    public function test_graph_rejects_cycles_unreachable_nodes_and_invalid_actions(): void
+    {
+        [$owner, $workspace, , , $definition] = $this->setupPipeline();
+        $path = '/workspaces/'.$workspace->id.'/rules';
+        $bad = $definition;
+        $bad['nodes'][0]['next'] = 'notify';
+        $this->actingAs($owner)->postJson($path, ['name' => 'Cycle', 'definition' => json_encode($bad)])->assertUnprocessable();
+        $bad = $definition;
+        $bad['nodes'][] = ['id' => 'unused', 'kind' => 'finish'];
+        $this->postJson($path, ['name' => 'Unused', 'definition' => json_encode($bad)])->assertUnprocessable();
+        $bad = $definition;
+        $bad['actions'] = ['acknowledge' => ['viewer']];
+        $this->postJson($path, ['name' => 'Viewer', 'definition' => json_encode($bad)])->assertUnprocessable();
+        $bad = $definition;
+        $bad['nodes'][0]['repeat'] = ['count' => 500, 'interval_seconds' => 10];
+        $this->postJson($path, ['name' => 'Repeat', 'definition' => json_encode($bad)])->assertUnprocessable();
+        $this->assertDatabaseCount('rule_versions', 1);
+    }
+
     public function test_event_to_delivery_and_recovery_with_pinned_revision(): void
     {
         [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();

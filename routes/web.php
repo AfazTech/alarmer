@@ -36,6 +36,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/workspaces/{workspace}/alerts', [AlertController::class, 'index'])->name('alerts.index');
     Route::get('/workspaces/{workspace}/alerts/{alert}', [AlertController::class, 'show'])->name('alerts.show');
     Route::post('/workspaces/{workspace}/alerts/{alert}/resolve', [AlertController::class, 'resolve'])->name('alerts.resolve');
+    Route::post('/workspaces/{workspace}/alerts/{alert}/actions/{action}', [AlertController::class, 'action'])->whereIn('action', ['acknowledge', 'silence', 'unsilence'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/rules', [AlertController::class, 'publish'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/rules/{rule}/toggle', [AlertController::class, 'toggleRule']);
     Route::post('/workspaces/{workspace}/destinations', [AlertController::class, 'destination'])->middleware('throttle:30,1');
