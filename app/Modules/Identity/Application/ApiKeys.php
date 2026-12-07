@@ -12,9 +12,11 @@ final class ApiKeys
 {
     public function __construct(private WorkspaceAuthorization $access, private Audit $audit) {}
 
-    public function issue(User $user, string $workspace, string $name, int $days): string
+    public function issue(User $user, string $workspace, string $name, int $days, array $scopes = ['workspace:read']): string
     {
-        return DB::transaction(function () use ($user, $workspace, $name, $days): string {
+        validator(['scopes' => $scopes], ['scopes' => 'required|array|min:1|max:2', 'scopes.*' => 'required|in:workspace:read,alerts:read|distinct'])->validate();
+
+        return DB::transaction(function () use ($user, $workspace, $name, $days, $scopes): string {
             DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
             abort_unless($this->access->allows($user, $workspace, MembershipRole::Owner, MembershipRole::Admin), 403);
             $id = (string) Str::ulid();
@@ -22,7 +24,7 @@ final class ApiKeys
             DB::table('api_keys')->insert([
                 'id' => $id, 'workspace_id' => $workspace, 'user_id' => $user->id,
                 'name' => $name, 'token_hash' => hash('sha256', $token),
-                'scopes' => json_encode(['workspace:read'], JSON_THROW_ON_ERROR),
+                'scopes' => json_encode(array_values($scopes), JSON_THROW_ON_ERROR),
                 'expires_at' => now()->addDays($days), 'created_at' => now(), 'updated_at' => now(),
             ]);
             $this->audit->record($workspace, $user->id, 'api_key.created', ['key_id' => $id]);

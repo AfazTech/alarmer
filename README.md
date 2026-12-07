@@ -6,7 +6,7 @@ Alarmer receives alerts from external sources or schedules, normalizes them, eva
 
 ## Project status
 
-P0 foundation is complete and verified. See [installation](docs/INSTALL.md) and [verification status](docs/FOUNDATION-STATUS.md). P1 is in progress: native API and mapped webhook ingestion, source management, versioned adapters with preview and durable outbox are implemented. See [ingress documentation](docs/INGRESS.md). See [adapter documentation](docs/ADAPTERS.md). Rule evaluation and notification delivery are pending.
+P0 foundation is complete and verified. See [installation](docs/INSTALL.md) and [verification status](docs/FOUNDATION-STATUS.md). P1 is complete and verified locally against MariaDB and Redis: event ingestion, versioned adapters, typed routing rules, alert correlation/recovery, durable delivery, Telegram/email/webhook drivers and basic UI/API. See [P1 verification and usage](docs/P1-STATUS.md). P2 policy and scheduling is next. This is not a production-ready public SaaS release.
 
 ## Development documentation
 

@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Modules\Delivery\Application;
+
+use App\Modules\Delivery\Domain\ChannelDriver;
+use Illuminate\Validation\ValidationException;
+
+final class ChannelRegistry
+{
+    /** @var array<string, ChannelDriver> */
+    private array $drivers = [];
+
+    public function __construct(iterable $drivers)
+    {
+        foreach ($drivers as $driver) {
+            if (isset($this->drivers[$driver->channel()])) {
+                throw new \LogicException('Duplicate channel registration.');
+            }
+            $this->drivers[$driver->channel()] = $driver;
+        }
+    }
+
+    public function get(string $channel): ?ChannelDriver
+    {
+        return $this->drivers[$channel] ?? null;
+    }
+
+    public function configuration(string $channel, array $input): array
+    {
+        $driver = $this->get($channel);
+        if (! $driver) {
+            throw ValidationException::withMessages(['channel' => 'Unsupported channel.']);
+        }
+
+        return $driver->configuration($input);
+    }
+
+    public static function message(array $payload): string
+    {
+        $event = $payload['event'];
+
+        return '['.$event['severity'].'] '.$event['title']."\n".($event['message'] ?? '')."\nAlert: ".$payload['alert_id'];
+    }
+}

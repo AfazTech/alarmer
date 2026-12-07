@@ -1,0 +1,50 @@
+<?php
+
+namespace App\Modules\Delivery\Application;
+
+use App\Contracts\WorkspaceAuthorization;
+use App\Models\User;
+use App\Modules\Identity\Application\Audit;
+use App\Modules\Identity\Domain\MembershipRole;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+final class Destinations
+{
+    public function __construct(private WorkspaceAuthorization $access, private Audit $audit, private ChannelRegistry $channels) {}
+
+    public function create(User $actor, string $workspace, array $data): string
+    {
+        $this->authorize($actor, $workspace);
+        validator($data, ['name' => 'required|string|max:100', 'channel' => 'required|string|max:16', 'target' => 'required|string|max:2048', 'token' => 'nullable|string|max:256', 'interval_seconds' => 'required|integer|min:1|max:3600'])->validate();
+        $configuration = $this->channels->configuration($data['channel'], $data);
+
+        return DB::transaction(function () use ($actor, $workspace, $data, $configuration): string {
+            DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
+            $this->authorize($actor, $workspace);
+            $id = (string) Str::ulid();
+            DB::table('destinations')->insert(['id' => $id, 'workspace_id' => $workspace, 'name' => $data['name'], 'channel' => $data['channel'], 'configuration' => Crypt::encryptString(json_encode($configuration, JSON_THROW_ON_ERROR)), 'interval_seconds' => (int) $data['interval_seconds'], 'created_at' => now(), 'updated_at' => now()]);
+            $this->audit->record($workspace, $actor->id, 'destination.created', ['destination_id' => $id]);
+
+            return $id;
+        }, 3);
+    }
+
+    public function toggle(User $actor, string $workspace, string $id): void
+    {
+        DB::transaction(function () use ($actor, $workspace, $id): void {
+            DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
+            $this->authorize($actor, $workspace);
+            $row = DB::table('destinations')->where('workspace_id', $workspace)->where('id', $id)->lockForUpdate()->first();
+            abort_unless($row, 404);
+            DB::table('destinations')->where('workspace_id', $workspace)->where('id', $row->id)->update(['enabled' => ! $row->enabled, 'updated_at' => now()]);
+            $this->audit->record($workspace, $actor->id, 'destination.toggled', ['destination_id' => $row->id, 'enabled' => ! $row->enabled]);
+        }, 3);
+    }
+
+    private function authorize(User $actor, string $workspace): void
+    {
+        abort_unless($this->access->allows($actor, $workspace, MembershipRole::Owner, MembershipRole::Admin), 403);
+    }
+}

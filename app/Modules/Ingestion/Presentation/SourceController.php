@@ -29,6 +29,18 @@ final class SourceController
         return Inertia::render('Sources', compact('workspace', 'manage', 'sources', 'events'));
     }
 
+    public function event(Request $request, string $workspace, string $event): InertiaResponse
+    {
+        abort_unless($this->access->role($request->user(), $workspace), 403);
+        $receipt = DB::table('ingress_events')->where('workspace_id', $workspace)->where('id', $event)->select('id', 'source_id', 'external_event_id', 'state', 'adapter_revision', 'received_at', 'normalized_at')->first();
+        abort_unless($receipt, 404);
+        $evaluations = DB::table('rule_evaluations as e')->join('rules as r', function ($join): void {
+            $join->on('r.workspace_id', '=', 'e.workspace_id')->on('r.id', '=', 'e.rule_id');
+        })->where('e.workspace_id', $workspace)->where('e.event_id', $receipt->id)->select('r.name', 'e.rule_id', 'e.rule_version_id', 'e.outcome', 'e.created_at')->orderBy('e.rule_id')->paginate(25);
+
+        return Inertia::render('EventDetail', compact('workspace', 'receipt', 'evaluations'));
+    }
+
     public function store(Request $request, string $workspace): Response
     {
         $data = $request->validate(['name' => 'required|string|max:100', 'transport' => 'required|in:native,webhook']);

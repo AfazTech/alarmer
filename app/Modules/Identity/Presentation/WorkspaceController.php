@@ -33,7 +33,7 @@ final class WorkspaceController
         abort_unless($role, 403);
         $space = Workspace::findOrFail($workspace);
         $manage = in_array($role, [MembershipRole::Owner, MembershipRole::Admin], true);
-        $keys = $manage ? DB::table('api_keys')->where('workspace_id', $workspace)->select('id', 'name', 'expires_at', 'revoked_at')->orderByDesc('created_at')->paginate(25, pageName: 'keys') : [];
+        $keys = $manage ? DB::table('api_keys')->where('workspace_id', $workspace)->select('id', 'name', 'expires_at', 'revoked_at', 'scopes')->orderByDesc('created_at')->paginate(25, pageName: 'keys') : [];
         $audit = $manage ? DB::table('audit_logs')->where('workspace_id', $workspace)->select('action', 'created_at')->orderByDesc('created_at')->paginate(25, pageName: 'audit') : [];
 
         $members = $role === MembershipRole::Owner ? DB::table('memberships')->join('users', 'users.id', '=', 'memberships.user_id')->where('memberships.workspace_id', $workspace)->select('users.id', 'users.name', 'users.email', 'memberships.role')->orderBy('users.id')->paginate(25, pageName: 'members') : [];
@@ -43,8 +43,8 @@ final class WorkspaceController
 
     public function issue(Request $request, string $workspace): Response
     {
-        $data = $request->validate(['name' => 'required|string|max:100', 'days' => 'required|integer|min:1|max:365']);
-        $token = $this->keys->issue($request->user(), $workspace, $data['name'], (int) $data['days']);
+        $data = $request->validate(['name' => 'required|string|max:100', 'days' => 'required|integer|min:1|max:365', 'scopes' => 'sometimes|array|min:1|max:2', 'scopes.*' => 'required|in:workspace:read,alerts:read|distinct']);
+        $token = $this->keys->issue($request->user(), $workspace, $data['name'], (int) $data['days'], $data['scopes'] ?? ['workspace:read']);
 
         return response()->view('workspaces.token', compact('workspace', 'token'))->header('Cache-Control', 'no-store');
     }

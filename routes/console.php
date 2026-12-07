@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Delivery\Application\DeliveryRelay;
 use App\Modules\Identity\Application\InitializeOwner;
 use App\Modules\Ingestion\Application\OutboxRelay;
 use Illuminate\Support\Facades\Artisan;
@@ -56,3 +57,10 @@ Artisan::command('alarmer:outbox:relay', function (): int {
     return 0;
 });
 Schedule::command('alarmer:outbox:relay')->everyTenSeconds();
+
+Artisan::command('alarmer:delivery:relay', function (): int {
+    $this->info('Dispatched '.app(DeliveryRelay::class)->run().' delivery jobs.');
+
+    return 0;
+});
+Schedule::command('alarmer:delivery:relay')->everyTenSeconds();

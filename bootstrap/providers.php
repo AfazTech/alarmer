@@ -1,8 +1,11 @@
 <?php
 
 use App\Modules\Adapters\AdaptersServiceProvider;
+use App\Modules\Alerts\AlertsServiceProvider;
+use App\Modules\Delivery\DeliveryServiceProvider;
 use App\Modules\Identity\IdentityServiceProvider;
 use App\Modules\Ingestion\IngestionServiceProvider;
+use App\Modules\Rules\RulesServiceProvider;
 use App\Providers\AppServiceProvider;
 
 return [
@@ -10,4 +13,7 @@ return [
     IdentityServiceProvider::class,
     IngestionServiceProvider::class,
     AdaptersServiceProvider::class,
+    DeliveryServiceProvider::class,
+    RulesServiceProvider::class,
+    AlertsServiceProvider::class,
 ];

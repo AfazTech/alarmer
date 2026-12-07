@@ -1,0 +1,239 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use App\Modules\Delivery\Application\DeliveryRelay;
+use App\Modules\Delivery\Application\Destinations;
+use App\Modules\Delivery\Application\DispatchDelivery;
+use App\Modules\Delivery\Domain\Outcome;
+use App\Modules\Delivery\Domain\Provider;
+use App\Modules\Delivery\Infrastructure\ChannelProvider;
+use App\Modules\Delivery\Infrastructure\HttpTransport;
+use App\Modules\Delivery\Infrastructure\SendDelivery;
+use App\Modules\Identity\Application\ApiKeys;
+use App\Modules\Identity\Application\InitializeOwner;
+use App\Modules\Identity\Infrastructure\Workspace;
+use App\Modules\Ingestion\Application\OutboxRelay;
+use App\Modules\Ingestion\Application\Sources;
+use App\Modules\Rules\Application\Rules;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class PipelineTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function setupPipeline(): array
+    {
+        $owner = app(InitializeOwner::class)->execute('Owner', 'owner@example.invalid', 'test-password-123', 'Personal');
+        $workspace = Workspace::firstOrFail();
+        $source = app(Sources::class)->create($owner, $workspace->id, 'Network', 'native');
+        $destination = app(Destinations::class)->create($owner, $workspace->id, ['name' => 'Webhook', 'channel' => 'webhook', 'target' => 'https://example.invalid/alerts', 'interval_seconds' => 1]);
+        $definition = [
+            'schema_version' => '1.0',
+            'sources' => [$source['id']],
+            'match' => ['op' => 'and', 'args' => [['op' => 'eq', 'path' => 'severity', 'value' => 'critical'], ['op' => 'gte', 'path' => 'metadata.peer_asn', 'value' => 65000]]],
+            'identity' => ['external_alert_id'],
+            'entry' => 'notify',
+            'nodes' => [['id' => 'notify', 'kind' => 'notification', 'destinations' => [$destination], 'next' => 'end'], ['id' => 'end', 'kind' => 'finish']],
+            'resolve' => ['automatic_recovery' => true, 'manual' => true],
+            'retry' => ['max_attempts' => 3, 'backoff_seconds' => 10],
+        ];
+        $rule = app(Rules::class)->publish($owner, $workspace->id, 'BGP', json_encode($definition, JSON_THROW_ON_ERROR));
+
+        return [$owner, $workspace, $source, $destination, $definition, $rule];
+    }
+
+    private function event(array $source, string $id, string $time, string $status = 'firing', array $overrides = []): void
+    {
+        $this->withToken($source['token'])->postJson('/api/v1/events/'.$source['id'], array_replace([
+            'schema_version' => '1.0', 'event_id' => $id, 'external_alert_id' => 'bgp-edge-1', 'type' => 'network.bgp', 'title' => 'BGP down', 'status' => $status, 'occurred_at' => $time, 'severity' => 'critical', 'metadata' => ['peer_asn' => 65001],
+        ], $overrides))->assertAccepted();
+        $this->assertSame(1, app(OutboxRelay::class)->run());
+    }
+
+    private function fake(Outcome ...$results): Provider
+    {
+        $provider = new class($results) implements Provider
+        {
+            public array $calls = [];
+
+            public function __construct(private array $results) {}
+
+            public function send(string $channel, array $configuration, array $payload, string $deliveryId): Outcome
+            {
+                $this->calls[] = [$channel, $configuration, $payload, $deliveryId];
+
+                return array_shift($this->results) ?? new Outcome('accepted');
+            }
+        };
+        $this->app->instance(Provider::class, $provider);
+
+        return $provider;
+    }
+
+    public function test_event_to_delivery_and_recovery_with_pinned_revision(): void
+    {
+        [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake(new Outcome('accepted', providerId: 'message-1'));
+        $this->event($source, 'no-match', '2026-12-07T10:00:00Z', overrides: ['metadata' => ['peer_asn' => '65001']]);
+        $this->assertDatabaseCount('alerts', 0);
+        $this->event($source, 'evt-1', '2026-12-07T10:01:00Z');
+        $alert = DB::table('alerts')->first();
+        $delivery = DB::table('deliveries')->first();
+        $this->assertSame('active', $alert->state);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        app(DispatchDelivery::class)->run($workspace->id, $delivery->id);
+        $this->assertCount(1, $fake->calls);
+        $this->assertDatabaseHas('deliveries', ['id' => $delivery->id, 'state' => 'accepted', 'attempt_count' => 1]);
+        $this->assertDatabaseHas('delivery_attempts', ['delivery_id' => $delivery->id, 'provider_id' => 'message-1']);
+        $definition['resolve']['automatic_recovery'] = false;
+        app(Rules::class)->publish($owner, $workspace->id, 'BGP v2', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'evt-2', '2026-12-07T10:03:00Z');
+        $this->assertDatabaseHas('alerts', ['id' => $alert->id, 'occurrences' => 2, 'rule_version_id' => $alert->rule_version_id]);
+        $this->assertDatabaseCount('deliveries', 1);
+        $this->event($source, 'stale-recovery', '2026-12-07T10:02:00Z', 'recovery');
+        $this->assertDatabaseHas('alerts', ['id' => $alert->id, 'state' => 'active']);
+        $this->event($source, 'recovery', '2026-12-07T10:04:00Z', 'recovery', ['severity' => 'info']);
+        $this->assertDatabaseHas('alerts', ['id' => $alert->id, 'state' => 'resolved']);
+        $this->assertDatabaseHas('alert_timeline', ['alert_id' => $alert->id, 'action' => 'resolved']);
+        $this->event($source, 'reopen', '2026-12-07T10:05:00Z');
+        $this->assertDatabaseCount('alerts', 2);
+        $this->assertDatabaseCount('deliveries', 2);
+        $this->assertDatabaseHas('rule_evaluations', ['outcome' => 'not_matched']);
+        $this->assertDatabaseHas('rule_evaluations', ['outcome' => 'stale']);
+        $this->assertCount(1, $fake->calls);
+    }
+
+    public function test_retry_backoff_cancellation_and_unknown_worker_outcome(): void
+    {
+        [, $workspace, $source] = $this->setupPipeline();
+        $fake = $this->fake(new Outcome('retryable_failure', 'rate_limited', retryAfter: 30), new Outcome('accepted'));
+        $this->event($source, 'evt-1', '2026-12-07T10:00:00Z');
+        $delivery = DB::table('deliveries')->first();
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertDatabaseHas('deliveries', ['id' => $delivery->id, 'state' => 'retryable_failure', 'attempt_count' => 1]);
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        $this->travel(31)->seconds();
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertCount(2, $fake->calls);
+        $this->assertSame($fake->calls[0][3], $fake->calls[1][3]);
+        $this->assertDatabaseHas('deliveries', ['id' => $delivery->id, 'state' => 'accepted', 'attempt_count' => 2]);
+        $this->event($source, 'evt-2', '2026-12-07T10:01:00Z', overrides: ['external_alert_id' => 'other']);
+        $other = DB::table('deliveries')->where('id', '!=', $delivery->id)->first();
+        $this->event($source, 'recovery-2', '2026-12-07T10:02:00Z', 'recovery', ['external_alert_id' => 'other']);
+        $this->assertDatabaseHas('deliveries', ['id' => $other->id, 'state' => 'cancelled']);
+        $this->event($source, 'evt-3', '2026-12-07T10:03:00Z', overrides: ['external_alert_id' => 'crash']);
+        $crash = DB::table('deliveries')->whereNotIn('id', [$delivery->id, $other->id])->first();
+        DB::table('deliveries')->where('id', $crash->id)->update(['state' => 'sending', 'attempt_count' => 1, 'lease_until' => now()->subSecond()]);
+        DB::table('delivery_attempts')->insert(['id' => (string) Str::ulid(), 'workspace_id' => $workspace->id, 'delivery_id' => $crash->id, 'number' => 1, 'state' => 'sending', 'started_at' => now()->subMinutes(3)]);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertDatabaseHas('deliveries', ['id' => $crash->id, 'state' => 'unknown']);
+        $this->assertDatabaseHas('delivery_attempts', ['delivery_id' => $crash->id, 'state' => 'unknown']);
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        $this->assertCount(2, $fake->calls);
+    }
+
+    public function test_scoped_ui_api_and_manual_resolution(): void
+    {
+        [$owner, $workspace, $source, $destination] = $this->setupPipeline();
+        $this->fake();
+        $this->event($source, 'evt-1', '2026-12-07T10:00:00Z');
+        $alert = DB::table('alerts')->first();
+        $other = Workspace::create(['name' => 'Other']);
+        $viewer = User::create(['name' => 'Viewer', 'email' => 'viewer@example.invalid', 'password' => 'test-password']);
+        DB::table('memberships')->insert(['workspace_id' => $workspace->id, 'user_id' => $viewer->id, 'role' => 'viewer']);
+        $base = '/workspaces/'.$workspace->id.'/alerts';
+        $api = '/api/v1'.$base;
+        $this->actingAs($owner)->get($base)->assertOk()->assertDontSee('https://example.invalid/alerts');
+        $this->get($base.'/'.$alert->id)->assertOk();
+        $eventId = DB::table('ingress_events')->first()->id;
+        $this->get('/workspaces/'.$workspace->id.'/events/'.$eventId)->assertOk()->assertSee('opened');
+        $this->get('/workspaces/'.$other->id.'/events/'.$eventId)->assertForbidden();
+        $this->get('/workspaces/'.$other->id.'/alerts')->assertForbidden();
+        $old = app(ApiKeys::class)->issue($owner, $workspace->id, 'default', 1);
+        $key = app(ApiKeys::class)->issue($owner, $workspace->id, 'alerts', 1, ['alerts:read']);
+        $this->withToken($old)->getJson($api)->assertForbidden();
+        $this->withToken($key)->getJson($api)->assertOk()->assertJsonPath('data.0.id', $alert->id);
+        $this->getJson($api.'/'.$alert->id)->assertOk()->assertJsonPath('data.alert.id', $alert->id)->assertDontSee('https://example.invalid/alerts');
+        $this->getJson('/api/v1/workspaces/'.$other->id.'/alerts')->assertForbidden();
+        $this->actingAs($viewer)->post($base.'/'.$alert->id.'/resolve')->assertForbidden();
+        $this->post('/workspaces/'.$workspace->id.'/destinations/'.$destination.'/toggle')->assertForbidden();
+        $this->actingAs($owner)->post($base.'/'.$alert->id.'/resolve')->assertRedirect();
+        $this->assertDatabaseHas('alerts', ['id' => $alert->id, 'state' => 'resolved']);
+        $this->assertDatabaseHas('deliveries', ['alert_id' => $alert->id, 'state' => 'cancelled']);
+    }
+
+    public function test_recovery_before_firing_and_bad_destinations(): void
+    {
+        [$owner, $workspace, $source] = $this->setupPipeline();
+        $this->fake();
+        $this->event($source, 'recover-first', '2026-12-07T10:02:00Z', 'recovery');
+        $this->event($source, 'late-firing', '2026-12-07T10:01:00Z');
+        $this->assertDatabaseCount('alerts', 0);
+        $this->event($source, 'fresh-firing', '2026-12-07T10:03:00Z');
+        $this->assertDatabaseCount('alerts', 1);
+        foreach (['http://example.invalid/', 'https://127.0.0.1/', 'https://example.invalid:8443/', 'https://user@example.invalid/', 'https://example.invalid/#fragment', 'https://example.invalid\\@127.0.0.1/'] as $url) {
+            $this->assertNull(HttpTransport::host($url));
+        }
+        foreach (['127.0.0.1', '10.0.0.1', '169.254.169.254', '100.64.0.1', '192.168.1.1', '224.0.0.1', '::1', '0.0.0.0'] as $ip) {
+            $this->assertFalse(HttpTransport::publicIp($ip), $ip);
+        }
+        $this->assertTrue(HttpTransport::publicIp('8.8.8.8'));
+        $this->assertSame('example.invalid', HttpTransport::host('https://example.invalid/test'));
+        $this->actingAs($owner)->postJson('/workspaces/'.$workspace->id.'/destinations', ['name' => 'Bad', 'channel' => 'webhook', 'target' => 'http://localhost', 'interval_seconds' => 1])->assertUnprocessable();
+        $this->assertSame('permanent_failure', app(ChannelProvider::class)->send('email', ['target' => 'nobody@example.invalid'], ['event' => ['severity' => 'critical', 'title' => 'Test'], 'alert_id' => 'test'], 'test')->state);
+    }
+
+    public function test_destination_rate_limit_and_retry_exhaustion(): void
+    {
+        [, $workspace, $source] = $this->setupPipeline();
+        $fake = $this->fake(new Outcome('retryable_failure', 'dns_unavailable'), new Outcome('accepted'), new Outcome('retryable_failure', 'dns_unavailable'), new Outcome('retryable_failure', 'dns_unavailable'));
+        $this->event($source, 'first', '2026-12-07T10:00:00Z');
+        $this->event($source, 'second', '2026-12-07T10:00:01Z', overrides: ['external_alert_id' => 'second']);
+        $this->assertSame(2, app(DeliveryRelay::class)->run());
+        $this->assertCount(1, $fake->calls);
+        $firstId = $fake->calls[0][3];
+        $this->assertDatabaseHas('deliveries', ['id' => $firstId, 'state' => 'retryable_failure']);
+        $this->travel(2)->seconds();
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertCount(2, $fake->calls);
+        $this->travel(10)->seconds();
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->travel(21)->seconds();
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertDatabaseHas('deliveries', ['id' => $firstId, 'state' => 'permanent_failure', 'attempt_count' => 3]);
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        $this->assertCount(4, $fake->calls);
+    }
+
+    public function test_real_redis_delivery_enqueue_loss_and_duplicate_worker(): void
+    {
+        if (getenv('ALARMER_INFRA_TEST') !== '1') {
+            $this->markTestSkipped('Requires isolated MariaDB and Redis.');
+        }
+        [, $workspace, $source] = $this->setupPipeline();
+        $fake = $this->fake();
+        $this->event($source, 'evt-1', '2026-12-07T10:00:00Z');
+        $delivery = DB::table('deliveries')->first();
+        config(['queue.default' => 'redis']);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $job = Queue::connection('redis')->pop('delivery');
+        $this->assertNotNull($job);
+        $job->delete();
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        DB::table('deliveries')->where('id', $delivery->id)->update(['lease_until' => now()->subSecond()]);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertSame(0, Artisan::call('queue:work', ['connection' => 'redis', '--queue' => 'delivery', '--once' => true, '--sleep' => 0]));
+        $this->assertDatabaseHas('deliveries', ['id' => $delivery->id, 'state' => 'accepted']);
+        Queue::connection('redis')->push(new SendDelivery($workspace->id, $delivery->id), '', 'delivery');
+        $this->assertSame(0, Artisan::call('queue:work', ['connection' => 'redis', '--queue' => 'delivery', '--once' => true, '--sleep' => 0]));
+        $this->assertCount(1, $fake->calls);
+        $this->assertDatabaseCount('delivery_attempts', 1);
+    }
+}

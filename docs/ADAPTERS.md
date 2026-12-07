@@ -23,7 +23,7 @@ Configure your Zabbix webhook to emit this shape with a unique event_id for each
 
 ## Scope
 
-Validation and mapping take place before durable acceptance to support immediate 422/409 and deterministic event IDs. The queue handles the accepted canonical event without re-reading a mutable binding. Invalid input creates no accepted event or outbox; rejection history, wider JSONPath syntax, complex conditional expressions, additional vendor presets and public management API parity remain future work. Management is currently authenticated web UI, with source ingestion on the existing versioned REST endpoints. No external service credentials are required.
+Validation and mapping take place before durable acceptance to support immediate 422/409 and deterministic event IDs. The queue handles the accepted canonical event and evaluates rules without re-reading a mutable adapter binding. Invalid input creates no accepted event or outbox; rejection history, wider JSONPath syntax, complex conditional expressions, additional vendor presets and public management API parity remain future work. Management is currently authenticated web UI, with source ingestion on the existing versioned REST endpoints. No external service credentials are required.
 
 ## Verification (2026-12-07)
 

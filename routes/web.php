@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ReadinessController;
 use App\Modules\Adapters\Presentation\AdapterController;
+use App\Modules\Alerts\Presentation\AlertController;
 use App\Modules\Identity\Presentation\MemberController;
 use App\Modules\Identity\Presentation\SessionController;
 use App\Modules\Identity\Presentation\WorkspaceController;
@@ -19,6 +20,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/workspaces', [WorkspaceController::class, 'index'])->name('workspaces.index');
     Route::get('/workspaces/{workspace}', [WorkspaceController::class, 'show'])->name('workspaces.show');
     Route::get('/workspaces/{workspace}/sources', [SourceController::class, 'index'])->name('sources.index');
+    Route::get('/workspaces/{workspace}/events/{event}', [SourceController::class, 'event'])->name('events.show');
     Route::post('/workspaces/{workspace}/sources', [SourceController::class, 'store'])->name('sources.store');
     Route::post('/workspaces/{workspace}/sources/{source}/rotate', [SourceController::class, 'rotate'])->name('sources.rotate');
     Route::post('/workspaces/{workspace}/sources/{source}/toggle', [SourceController::class, 'toggle'])->name('sources.toggle');
@@ -27,6 +29,13 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/workspaces/{workspace}/adapters/preview', [AdapterController::class, 'preview'])->name('adapters.preview')->middleware('throttle:30,1');
     Route::get('/workspaces/{workspace}/adapters/{version}/export', [AdapterController::class, 'export'])->name('adapters.export');
     Route::post('/workspaces/{workspace}/sources/{source}/adapter', [AdapterController::class, 'bind'])->name('sources.adapter');
+    Route::get('/workspaces/{workspace}/alerts', [AlertController::class, 'index'])->name('alerts.index');
+    Route::get('/workspaces/{workspace}/alerts/{alert}', [AlertController::class, 'show'])->name('alerts.show');
+    Route::post('/workspaces/{workspace}/alerts/{alert}/resolve', [AlertController::class, 'resolve'])->name('alerts.resolve');
+    Route::post('/workspaces/{workspace}/rules', [AlertController::class, 'publish'])->middleware('throttle:30,1');
+    Route::post('/workspaces/{workspace}/rules/{rule}/toggle', [AlertController::class, 'toggleRule']);
+    Route::post('/workspaces/{workspace}/destinations', [AlertController::class, 'destination'])->middleware('throttle:30,1');
+    Route::post('/workspaces/{workspace}/destinations/{destination}/toggle', [AlertController::class, 'toggleDestination']);
     Route::post('/workspaces/{workspace}/members', [MemberController::class, 'store'])->name('members.store');
     Route::delete('/workspaces/{workspace}/members/{member}', [MemberController::class, 'destroy'])->whereNumber('member')->name('members.destroy');
     Route::post('/workspaces/{workspace}/keys', [WorkspaceController::class, 'issue'])->name('keys.issue')->middleware('throttle:10,1');

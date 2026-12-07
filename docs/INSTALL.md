@@ -11,3 +11,7 @@ This is a local/self-hosted development stack, not a production deployment recip
 7. For development CI: composer install, npm ci, npm run typecheck, npm run build, composer test, composer lint, composer analyse. The MariaDB integration job uses an isolated disposable test database, never a production database.
 
 Horizon is managed via CLI for now; its system-wide dashboard is denied by default. Keep Redis internal to a trusted network. Migrations are explicit and must finish before web/worker/scheduler startup. For a production release use a real web server and shared app key across replicas, secure cookies, database/Redis backups, TLS and operational monitoring.
+
+## P1 alert delivery
+
+See [P1 usage and verification](P1-STATUS.md). The scheduler relays ingress and delivery jobs every ten seconds; Horizon runs separate ingestion and delivery supervisors. Optional email requires installation-managed MAIL_MAILER=smtp, MAIL_SCHEME=smtps, MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD and MAIL_FROM_ADDRESS. Do not expose these values to workspace users. The default log mailer is treated as disabled by the email driver.

@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Alerts\Presentation\AlertController;
 use App\Modules\Identity\Presentation\WorkspaceController;
 use App\Modules\Ingestion\Presentation\IngressController;
 use Illuminate\Support\Facades\Route;
@@ -8,3 +9,6 @@ Route::get('/v1/workspaces/{workspace}', [WorkspaceController::class, 'apiShow']
 
 Route::post('/v1/events/{source}', [IngressController::class, 'native'])->middleware('throttle:120,1');
 Route::post('/v1/webhooks/{source}', [IngressController::class, 'webhook'])->middleware('throttle:120,1');
+
+Route::get('/v1/workspaces/{workspace}/alerts', [AlertController::class, 'apiIndex'])->middleware('throttle:60,1');
+Route::get('/v1/workspaces/{workspace}/alerts/{alert}', [AlertController::class, 'apiShow'])->middleware('throttle:60,1');

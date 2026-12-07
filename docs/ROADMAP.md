@@ -12,10 +12,10 @@ Gate: PASSED on 2026-12-07 ([CI run 47775839128](https://github.com/AfazTech/ala
 ## P1 — Reliable vertical slice
 - [x] Implement native API and webhook source, authenticated durable ingress, canonical contract and transactional outbox. See [ingress evidence](INGRESS.md).
 - [x] Implement versioned adapters, built-in initial mapping and custom mapping with preview. See [adapter evidence](ADAPTERS.md).
-- [ ] Implement alert lifecycle, deduplication, correlation identity and timeline.
-- [ ] Implement basic versioned rules (typed conditions, routing), provider/destination contracts and Telegram/email/webhook initial drivers.
-- [ ] Implement queue workers, durable attempts, retry/backoff, failure tracking, idempotency, rate limits and basic UI/API.
-Gate: submit an authenticated event, match rule, deliver via fake/test provider, view trace, deduplicate a retry, resolve via matching recovery. Worker restart and duplicate publish tests pass.
+- [x] Implement alert lifecycle, deduplication, correlation identity and timeline. See [P1 evidence](P1-STATUS.md).
+- [x] Implement basic versioned rules (typed conditions, routing), provider/destination contracts and Telegram/email/webhook initial drivers. See [P1 evidence](P1-STATUS.md).
+- [x] Implement queue workers, durable attempts, retry/backoff, failure tracking, idempotency, rate limits and basic UI/API. See [P1 evidence](P1-STATUS.md).
+Gate: PASSED on 2026-12-07 in the isolated Netherlands MariaDB/Redis test environment, including authenticated event, typed rule matching, fake delivery, trace, deduplication, matching recovery, lost Redis job replay and duplicate delivery with repeated worker invocations. See [P1 evidence](P1-STATUS.md). GitHub CI for this revision has not yet been verified.
 
 ## P2 — Policy and scheduler
 - [ ] Implement cron, interval and one-time scheduled sources; durable scheduler, timezone/DST/missed-run rules.
