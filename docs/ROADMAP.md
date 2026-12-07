@@ -10,7 +10,7 @@ All items start incomplete. Do not mark a checkbox until the feature works and i
 Gate: PASSED on 2026-12-07 ([CI run 47775839128](https://github.com/AfazTech/alarmer/actions/runs/47775839128), commit `0ef6fb5`). clean install documented; automated tests prove cross-workspace authorization; CI runs build/tests, including MariaDB integration; no real credentials.
 
 ## P1 — Reliable vertical slice
-- [ ] Implement native API and webhook source, authenticated durable ingress, canonical contract and transactional outbox.
+- [x] Implement native API and webhook source, authenticated durable ingress, canonical contract and transactional outbox. See [ingress evidence](INGRESS.md).
 - [ ] Implement versioned adapters, built-in initial mapping and custom mapping with preview.
 - [ ] Implement alert lifecycle, deduplication, correlation identity and timeline.
 - [ ] Implement basic versioned rules (typed conditions, routing), provider/destination contracts and Telegram/email/webhook initial drivers.

@@ -15,7 +15,7 @@ return [
     'memory_limit' => 128,
     'defaults' => [
         'supervisor-default' => [
-            'connection' => 'redis', 'queue' => ['default'], 'balance' => 'auto',
+            'connection' => 'redis', 'queue' => ['default', 'ingestion'], 'balance' => 'auto',
             'autoScalingStrategy' => 'time', 'maxProcesses' => 4, 'minProcesses' => 1,
             'maxTime' => 0, 'maxJobs' => 0, 'memory' => 128, 'tries' => 1, 'timeout' => 60, 'nice' => 0,
         ],

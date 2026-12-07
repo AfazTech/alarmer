@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use App\Modules\Identity\Application\InitializeOwner;
+use App\Modules\Ingestion\Application\OutboxRelay;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
@@ -48,3 +49,10 @@ Artisan::command('alarmer:user:create', function (): int {
 })->purpose('Provision an account from the trusted local console');
 
 Schedule::command('horizon:snapshot')->everyFiveMinutes();
+
+Artisan::command('alarmer:outbox:relay', function (): int {
+    $this->info('Dispatched '.app(OutboxRelay::class)->run().' ingress jobs.');
+
+    return 0;
+});
+Schedule::command('alarmer:outbox:relay')->everyTenSeconds();

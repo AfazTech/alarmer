@@ -4,6 +4,7 @@ use App\Http\Controllers\ReadinessController;
 use App\Modules\Identity\Presentation\MemberController;
 use App\Modules\Identity\Presentation\SessionController;
 use App\Modules\Identity\Presentation\WorkspaceController;
+use App\Modules\Ingestion\Presentation\SourceController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/ready', ReadinessController::class)->middleware('throttle:30,1');
@@ -16,6 +17,10 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [SessionController::class, 'destroy'])->name('logout');
     Route::get('/workspaces', [WorkspaceController::class, 'index'])->name('workspaces.index');
     Route::get('/workspaces/{workspace}', [WorkspaceController::class, 'show'])->name('workspaces.show');
+    Route::get('/workspaces/{workspace}/sources', [SourceController::class, 'index'])->name('sources.index');
+    Route::post('/workspaces/{workspace}/sources', [SourceController::class, 'store'])->name('sources.store');
+    Route::post('/workspaces/{workspace}/sources/{source}/rotate', [SourceController::class, 'rotate'])->name('sources.rotate');
+    Route::post('/workspaces/{workspace}/sources/{source}/toggle', [SourceController::class, 'toggle'])->name('sources.toggle');
     Route::post('/workspaces/{workspace}/members', [MemberController::class, 'store'])->name('members.store');
     Route::delete('/workspaces/{workspace}/members/{member}', [MemberController::class, 'destroy'])->whereNumber('member')->name('members.destroy');
     Route::post('/workspaces/{workspace}/keys', [WorkspaceController::class, 'issue'])->name('keys.issue')->middleware('throttle:10,1');
