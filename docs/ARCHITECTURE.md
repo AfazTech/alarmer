@@ -2,7 +2,7 @@
 
 ## 1. Baseline
 
-Laravel modular monolith with independently scalable HTTP, scheduler and queue-worker processes from one codebase. Proposed baseline: supported stable PHP/Laravel, PostgreSQL, Redis for cache/queue/locks, Laravel Horizon for Redis workers, Vue + TypeScript with Inertia for web UI and a graph editor, containerized local/production setup. Verify official compatibility and existing repository constraints when implementing; no exact versions are asserted. PostgreSQL is the source of truth; Redis is not the sole durable record of business state. Avoid microservices until measured requirements justify them.
+Laravel modular monolith with independently scalable HTTP, scheduler and queue-worker processes from one codebase. Proposed baseline: supported stable PHP/Laravel, MariaDB, Redis for cache/queue/locks, Laravel Horizon for Redis workers, Vue + TypeScript with Inertia for web UI and a graph editor, containerized local/production setup. Verify official compatibility and existing repository constraints when implementing; no exact versions are asserted. MariaDB is the source of truth; Redis is not the sole durable record of business state. Avoid microservices until measured requirements justify them.
 
 ```mermaid
 flowchart TD
@@ -47,7 +47,7 @@ Internal contracts (illustrative, refine with tests): SourceTransport validates/
 
 ## 3. Conceptual persistence
 
-Use ULID/UUID identifiers where useful, foreign keys, composite unique constraints, UTC timestamps, indexed workspace_id and due_at fields. Prefer typed columns for state/identity and JSONB for versioned extension configuration. All tenant-owned rows include workspace_id or an enforced equivalent; use composite foreign keys where practical to prevent cross-tenant references.
+Use ULID/UUID identifiers where useful, foreign keys, composite unique constraints, UTC timestamps, indexed workspace_id and due_at fields. Prefer typed columns for state/identity and portable JSON columns for versioned extension configuration. Use InnoDB, utf8mb4 and portable MySQL-compatible schema operations. Enforce unique active alert identity with a dedicated uniquely keyed active-identity table or nullable active marker, rather than a partial unique index. Verify transactional claims and concurrency on MariaDB; SQLite is for fast tests, not the production target. All tenant-owned rows include workspace_id or an enforced equivalent; use composite foreign keys where practical to prevent cross-tenant references.
 
 | Tables / aggregates | Key constraints |
 | --- | --- |
