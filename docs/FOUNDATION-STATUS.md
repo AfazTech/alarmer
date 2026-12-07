@@ -1,7 +1,3 @@
-# Foundation increment 1
+# Foundation increment 2
 
-Implemented Laravel bootstrap, basic landing page and liveness route, internal Identity module with user/workspace/membership/session migrations, membership role lookup, initial feature tests and CI workflow.
-
-Verified in an isolated temporary checkout on a development server, running dependency installation and tests as an unprivileged user. PHP 8.3.6, Laravel 13.45.0, PHPUnit 12.5.47. Composer installed 101 packages; lockfile generated remotely, not yet committed due to transfer limitations. Fixed missing artisan test command by using PHPUnit directly, and fixed Pint formatting. Composer validate succeeded with a warning about unspecified license (license decision pending); composer test passed 2 tests / 7 assertions using SQLite; composer lint passed 14 files; composer audit reported no security vulnerability advisories. CI results and MariaDB/Redis integration are not verified. All P0 roadmap boxes remain unchecked.
-
-Remaining: commit lockfile, verify remote CI, add Compose and MariaDB integration tests, owner setup and login, authorization policies and scoped tokens, frontend stack, audit/secret handling, worker and scheduler configuration. No production deployment. Public registration has no route.
+Added source implementation for one-time CLI owner setup, session authentication, workspace views, owner/admin scoped API key issuance and revocation, bearer-protected workspace read API, audit baseline and failed-job migration. Fixed the MariaDB default port to 3306. Initial Blade UI is functional source, not the final Vue/Inertia stack. Tests are added but this increment is not yet verified. See roadmap for remaining P0 gates. No production deployment.
