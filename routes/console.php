@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Alerts\Application\ExpireAlerts;
 use App\Modules\Delivery\Application\DeliveryRelay;
 use App\Modules\Identity\Application\InitializeOwner;
 use App\Modules\Ingestion\Application\OutboxRelay;
@@ -72,3 +73,5 @@ Artisan::command('alarmer:schedules:relay', function (): int {
     return 0;
 });
 Schedule::command('alarmer:schedules:relay')->everyTenSeconds();
+
+Schedule::call(fn () => app(ExpireAlerts::class)->run())->name('alarmer:expire-alerts')->everyTenSeconds();

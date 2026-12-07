@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Modules\Alerts\Application\ExpireAlerts;
 use App\Modules\Delivery\Application\DeliveryRelay;
 use App\Modules\Delivery\Application\Destinations;
 use App\Modules\Delivery\Application\DispatchDelivery;
@@ -75,6 +76,69 @@ class PipelineTest extends TestCase
         $this->app->instance(Provider::class, $provider);
 
         return $provider;
+    }
+
+    public function test_conditional_resolution_and_expiry(): void
+    {
+        [$owner, $workspace, $source, , $definition, $rule] = $this->setupPipeline();
+        $this->fake();
+        $definition['resolve']['conditional'] = ['path' => 'severity', 'op' => 'eq', 'value' => 'info'];
+        $definition['resolve']['expires_after_seconds'] = 60;
+        app(Rules::class)->publish($owner, $workspace->id, 'Resolution', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'first', '2026-12-07T10:00:00Z');
+        $this->event($source, 'condition', '2026-12-07T10:00:01Z', overrides: ['severity' => 'info']);
+        $this->assertDatabaseHas('alerts', ['state' => 'resolved']);
+        $this->assertDatabaseHas('rule_evaluations', ['outcome' => 'conditional_resolution']);
+        $this->event($source, 'next', '2026-12-07T10:00:02Z');
+        $this->travel(61)->seconds();
+        $this->assertSame(1, app(ExpireAlerts::class)->run());
+        $this->assertSame(0, app(ExpireAlerts::class)->run());
+        $this->assertDatabaseHas('alerts', ['state' => 'expired']);
+        $this->assertSame(2, DB::table('deliveries')->where('state', 'cancelled')->count());
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+    }
+
+    public function test_maintenance_and_storm_control(): void
+    {
+        [$owner, $workspace, $source, , $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $definition['storm'] = ['max_alerts' => 1, 'window_seconds' => 120];
+        app(Rules::class)->publish($owner, $workspace->id, 'Storm', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $base = '/workspaces/'.$workspace->id.'/maintenance';
+        $this->actingAs($owner)->post($base, ['name' => 'Upgrade', 'starts_at' => now()->subMinute()->utc()->format('Y-m-d\TH:i:s\Z'), 'ends_at' => now()->addMinute()->utc()->format('Y-m-d\TH:i:s\Z')])->assertRedirect();
+        $this->event($source, 'first', '2026-12-07T10:00:00Z');
+        $this->event($source, 'second', '2026-12-07T10:00:01Z', overrides: ['external_alert_id' => 'other']);
+        $this->assertDatabaseCount('alerts', 2);
+        $this->assertDatabaseHas('alerts', ['storm_suppressed' => true]);
+        $this->assertDatabaseCount('deliveries', 1);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertCount(0, $fake->calls);
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        $window = DB::table('maintenance_windows')->first();
+        $this->post($base.'/'.$window->id.'/toggle')->assertRedirect();
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertCount(1, $fake->calls);
+    }
+
+    public function test_failover_only_for_definitive_failure(): void
+    {
+        [$owner, $workspace, $source, , $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake(new Outcome('permanent_failure', 'rejected'), new Outcome('accepted'), new Outcome('unknown', 'transport_uncertain'));
+        $fallback = app(Destinations::class)->create($owner, $workspace->id, ['name' => 'Backup', 'channel' => 'email', 'target' => 'test@example.invalid', 'interval_seconds' => 1]);
+        $definition['nodes'][0]['fallback'] = $fallback;
+        $definition['priority'] = 90;
+        app(Rules::class)->publish($owner, $workspace->id, 'Fallback', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'first', '2026-12-07T10:00:00Z');
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertDatabaseHas('deliveries', ['destination_id' => $fallback, 'state' => 'queued', 'priority' => 90]);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertDatabaseHas('deliveries', ['destination_id' => $fallback, 'state' => 'accepted']);
+        $this->travel(2)->seconds();
+        $this->event($source, 'second', '2026-12-07T10:00:01Z', overrides: ['external_alert_id' => 'other']);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertDatabaseCount('deliveries', 3);
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        $this->assertCount(3, $fake->calls);
     }
 
     public function test_delayed_escalation_repeat_and_acknowledgement(): void

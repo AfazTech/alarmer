@@ -27,7 +27,7 @@ final class AlertController
         abort_unless($role, 403);
         $manage = in_array($role, [MembershipRole::Owner, MembershipRole::Admin], true);
         $operate = $manage || $role === MembershipRole::Operator;
-        $state = $request->validate(['state' => 'nullable|in:active,resolved'])['state'] ?? null;
+        $state = $request->validate(['state' => 'nullable|in:active,resolved,expired'])['state'] ?? null;
         $alerts = $this->alerts($workspace, $state)->paginate(25, pageName: 'alerts')->withQueryString();
         $rules = $manage ? DB::table('rules as r')->join('rule_versions as v', function ($join): void {
             $join->on('r.workspace_id', '=', 'v.workspace_id')->on('r.id', '=', 'v.rule_id')->on('r.active_revision', '=', 'v.revision');
@@ -54,7 +54,7 @@ final class AlertController
     public function apiIndex(Request $request, string $workspace): JsonResponse
     {
         $this->keys->authorize($request->bearerToken(), $workspace, 'alerts:read');
-        $state = $request->validate(['state' => 'nullable|in:active,resolved'])['state'] ?? null;
+        $state = $request->validate(['state' => 'nullable|in:active,resolved,expired'])['state'] ?? null;
 
         return response()->json($this->alerts($workspace, $state)->paginate(25))->header('Cache-Control', 'no-store');
     }
@@ -124,7 +124,7 @@ final class AlertController
 
     private function alerts(string $workspace, ?string $state)
     {
-        return DB::table('alerts')->where('workspace_id', $workspace)->when($state, fn ($q) => $q->where('state', $state))->select('id', 'rule_id', 'rule_version_id', 'title', 'severity', 'state', 'occurrences', 'created_at', 'resolved_at', 'acknowledged_at', 'acknowledged_by', 'silenced_until')->orderByDesc('id');
+        return DB::table('alerts')->where('workspace_id', $workspace)->when($state, fn ($q) => $q->where('state', $state))->select('id', 'rule_id', 'rule_version_id', 'title', 'severity', 'state', 'occurrences', 'created_at', 'resolved_at', 'acknowledged_at', 'acknowledged_by', 'silenced_until', 'expires_at', 'expired_at', 'storm_suppressed')->orderByDesc('id');
     }
 
     private function detail(string $workspace, string $id): array

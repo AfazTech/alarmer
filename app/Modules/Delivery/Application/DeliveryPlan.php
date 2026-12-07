@@ -15,6 +15,7 @@ final class DeliveryPlan
             DB::table('deliveries')->insert([
                 'id' => (string) Str::ulid(), 'workspace_id' => $workspace, 'alert_id' => $alert,
                 'destination_id' => $step['destination'], 'state' => 'queued',
+                'priority' => $definition['priority'] ?? 0, 'fallback_destination_id' => $step['fallback'],
                 'step_key' => $step['key'], 'stop_on_ack' => $step['stop_on_ack'], 'respect_silence' => $step['respect_silence'],
                 'payload' => json_encode(['alert_id' => $alert, 'event' => $event], JSON_THROW_ON_ERROR),
                 'max_attempts' => $definition['retry']['max_attempts'], 'backoff_seconds' => $definition['retry']['backoff_seconds'],

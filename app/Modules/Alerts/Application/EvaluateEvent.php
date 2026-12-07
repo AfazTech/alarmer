@@ -36,6 +36,10 @@ final class EvaluateEvent
             $identity = DB::table('alert_identities')->where('workspace_id', $workspace)->where('rule_id', $rule->id)->where('identity_key', $key);
             $row = $identity->first();
             $active = $row?->active_alert_id ? DB::table('alerts')->where('workspace_id', $workspace)->where('id', $row->active_alert_id)->first() : null;
+            if ($active && app(ExpireAlerts::class)->expire($workspace, $active->id)) {
+                $active = null;
+                $row = $identity->first();
+            }
             if ($active) {
                 $version = DB::table('rule_versions')->where('workspace_id', $workspace)->where('id', $active->rule_version_id)->first();
                 $definition = json_decode($version->definition, true, flags: JSON_THROW_ON_ERROR);
@@ -45,6 +49,13 @@ final class EvaluateEvent
                     $this->timeline->record($workspace, $active->id, 'stale_event', $eventId);
                 }
                 $this->trace($workspace, $eventId, $rule->id, $version->id, 'stale');
+
+                continue;
+            }
+            if ($active && isset($definition['resolve']['conditional']) && Conditions::matches($definition['resolve']['conditional'], $event)) {
+                $this->close($workspace, $active->id, $eventId);
+                $identity->update(['active_alert_id' => null, 'watermark' => $event['occurred_at']]);
+                $this->trace($workspace, $eventId, $rule->id, $version->id, 'conditional_resolution');
 
                 continue;
             }
@@ -76,11 +87,17 @@ final class EvaluateEvent
 
                 continue;
             }
+            $storm = $definition['storm'] ?? null;
+            $suppressed = $storm && DB::table('alerts')->where('workspace_id', $workspace)->where('rule_id', $rule->id)->where('storm_suppressed', false)->where('created_at', '>', now()->subSeconds($storm['window_seconds']))->count() >= $storm['max_alerts'];
             $id = (string) Str::ulid();
-            DB::table('alerts')->insert(['id' => $id, 'workspace_id' => $workspace, 'rule_id' => $rule->id, 'rule_version_id' => $version->id, 'identity_key' => $key, 'state' => 'active', 'title' => $event['title'], 'severity' => $event['severity'], 'last_occurred_at' => $event['occurred_at'], 'created_at' => now()]);
+            DB::table('alerts')->insert(['id' => $id, 'workspace_id' => $workspace, 'rule_id' => $rule->id, 'rule_version_id' => $version->id, 'identity_key' => $key, 'state' => 'active', 'title' => $event['title'], 'severity' => $event['severity'], 'last_occurred_at' => $event['occurred_at'], 'created_at' => now(), 'storm_suppressed' => $suppressed, 'expires_at' => isset($definition['resolve']['expires_after_seconds']) ? now()->addSeconds($definition['resolve']['expires_after_seconds']) : null]);
             $this->watermark($workspace, $rule->id, $key, $event['occurred_at'], $id, (bool) $row);
             $this->timeline->record($workspace, $id, 'opened', $eventId);
-            $this->delivery->create($workspace, $id, $event, $definition);
+            if ($suppressed) {
+                $this->timeline->record($workspace, $id, 'storm_suppressed', $eventId);
+            } else {
+                $this->delivery->create($workspace, $id, $event, $definition);
+            }
             $this->trace($workspace, $eventId, $rule->id, $version->id, 'opened');
         }
     }

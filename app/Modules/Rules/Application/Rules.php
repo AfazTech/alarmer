@@ -28,7 +28,7 @@ final class Rules
         }
         validator(['name' => $name, 'd' => $definition], [
             'name' => 'required|string|max:100',
-            'd' => 'required|array:schema_version,sources,match,identity,entry,nodes,resolve,retry,actions',
+            'd' => 'required|array:schema_version,sources,match,identity,entry,nodes,resolve,retry,actions,storm,priority',
             'd.schema_version' => 'required|in:1.0',
             'd.sources' => 'required|array|size:1',
             'd.sources.0' => 'required|string|size:26',
@@ -38,7 +38,13 @@ final class Rules
             'd.entry' => 'required|string|max:48',
             'd.nodes' => 'required|array|min:2|max:24',
             'd.actions' => 'sometimes|array',
-            'd.resolve' => 'required|array:automatic_recovery,manual',
+            'd.resolve' => 'required|array:automatic_recovery,manual,conditional,expires_after_seconds',
+            'd.resolve.conditional' => 'nullable|array',
+            'd.resolve.expires_after_seconds' => 'nullable|integer|min:1|max:604800',
+            'd.priority' => 'sometimes|integer|min:0|max:100',
+            'd.storm' => 'sometimes|array:max_alerts,window_seconds',
+            'd.storm.max_alerts' => 'required_with:d.storm|integer|min:1|max:10000',
+            'd.storm.window_seconds' => 'required_with:d.storm|integer|min:10|max:86400',
             'd.resolve.automatic_recovery' => 'required|boolean',
             'd.resolve.manual' => 'required|boolean',
             'd.retry' => 'required|array:max_attempts,backoff_seconds',
@@ -50,14 +56,25 @@ final class Rules
         }
         $steps = LinearPolicy::compile($definition);
         $definition['actions'] = LinearPolicy::actions($definition);
-        $destinations = array_values(array_unique(array_column($steps, 'destination')));
+        $destinations = array_values(array_unique(array_filter(array_merge(array_column($steps, 'destination'), array_column($steps, 'fallback')))));
         Conditions::validate($definition['match']);
         foreach ($definition['identity'] as $path) {
             if (! Conditions::validPath($path) || in_array($path, ['event_id', 'status', 'severity', 'title', 'message'], true)) {
                 throw ValidationException::withMessages(['definition' => 'Identity must use stable fields.']);
             }
         }
-        $definition['resolve'] = array_map(fn ($value) => (bool) $value, $definition['resolve']);
+        $definition['resolve']['automatic_recovery'] = (bool) $definition['resolve']['automatic_recovery'];
+        $definition['resolve']['manual'] = (bool) $definition['resolve']['manual'];
+        if (isset($definition['resolve']['conditional'])) {
+            Conditions::validate($definition['resolve']['conditional']);
+        }
+        if (isset($definition['resolve']['expires_after_seconds'])) {
+            $definition['resolve']['expires_after_seconds'] = (int) $definition['resolve']['expires_after_seconds'];
+        }
+        $definition['priority'] = (int) ($definition['priority'] ?? 0);
+        if (isset($definition['storm'])) {
+            $definition['storm'] = array_map(fn ($value) => (int) $value, $definition['storm']);
+        }
         $definition['retry'] = array_map(fn ($value) => (int) $value, $definition['retry']);
         $source = $definition['sources'][0];
         $identity = json_encode($definition['identity'], JSON_THROW_ON_ERROR);

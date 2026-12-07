@@ -2,6 +2,7 @@
 
 namespace App\Modules\Delivery\Application;
 
+use App\Modules\Alerts\Application\ExpireAlerts;
 use App\Modules\Alerts\Application\Timeline;
 use App\Modules\Delivery\Domain\Outcome;
 use App\Modules\Delivery\Domain\Provider;
@@ -36,6 +37,9 @@ final class DispatchDelivery
                 return null;
             }
             $alert = DB::table('alerts')->where('workspace_id', $workspace)->where('id', $delivery->alert_id)->first();
+            if ($alert && app(ExpireAlerts::class)->expire($workspace, $alert->id)) {
+                return null;
+            }
             $destination = DB::table('destinations')->where('workspace_id', $workspace)->where('id', $delivery->destination_id)->lockForUpdate()->first();
             if (! $alert || $alert->state !== 'active' || ! $destination || ! $destination->enabled) {
                 $this->state($workspace, $id, 'cancelled');
@@ -53,6 +57,14 @@ final class DispatchDelivery
                 DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $id)->update(['lease_until' => $alert->silenced_until]);
 
                 return null;
+            }
+            if ($delivery->respect_silence) {
+                $maintenance = DB::table('maintenance_windows')->where('workspace_id', $workspace)->where('enabled', true)->where('starts_at', '<=', now())->where('ends_at', '>', now())->max('ends_at');
+                if ($maintenance) {
+                    DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $id)->update(['lease_until' => $maintenance]);
+
+                    return null;
+                }
             }
             if ($destination->next_send_at && Carbon::parse($destination->next_send_at)->gt(now())) {
                 DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $id)->update(['due_at' => $destination->next_send_at, 'lease_until' => null]);
@@ -109,6 +121,21 @@ final class DispatchDelivery
                 }
             }
             DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $delivery->id)->update(['state' => $state, 'due_at' => $due, 'lease_until' => null, 'updated_at' => now()]);
+            if ($state === 'permanent_failure' && $current->fallback_destination_id) {
+                $active = DB::table('alerts')->where('workspace_id', $workspace)->where('id', $current->alert_id)->where('state', 'active')->first();
+                if ($active && ! ($current->stop_on_ack && $active->acknowledged_at) && ! app(ExpireAlerts::class)->expire($workspace, $active->id)) {
+                    $fallbackId = (string) Str::ulid();
+                    DB::table('deliveries')->insert([
+                        'id' => $fallbackId, 'workspace_id' => $workspace, 'alert_id' => $current->alert_id,
+                        'destination_id' => $current->fallback_destination_id, 'state' => 'queued',
+                        'step_key' => 'fallback:'.$current->id, 'priority' => $current->priority,
+                        'stop_on_ack' => $current->stop_on_ack, 'respect_silence' => $current->respect_silence,
+                        'payload' => $current->payload, 'max_attempts' => $current->max_attempts, 'backoff_seconds' => $current->backoff_seconds,
+                        'due_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+                    ]);
+                    $this->timeline->record($workspace, $current->alert_id, 'delivery.fallback', details: ['delivery_id' => $current->id, 'fallback_id' => $fallbackId]);
+                }
+            }
             $this->timeline->record($workspace, $delivery->alert_id, 'delivery.'.$state, details: ['delivery_id' => $delivery->id, 'attempt' => $number, 'error_code' => $outcome->error]);
         }, 3);
     }

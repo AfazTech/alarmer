@@ -15,7 +15,7 @@ final class DeliveryRelay
             $q->where(function ($due): void {
                 $due->whereIn('state', ['queued', 'retryable_failure'])->where('due_at', '<=', now())->where(fn ($lease) => $lease->whereNull('lease_until')->orWhere('lease_until', '<=', now()));
             })->orWhere(fn ($sending) => $sending->where('state', 'sending')->where('lease_until', '<=', now()));
-        })->orderBy('due_at')->limit(100)->get(['workspace_id', 'id']);
+        })->orderByDesc('priority')->orderBy('due_at')->orderBy('id')->limit(100)->get(['workspace_id', 'id']);
         $count = 0;
         foreach ($rows as $row) {
             $claimed = DB::table('deliveries')->where('workspace_id', $row->workspace_id)->where('id', $row->id)->whereIn('state', ['queued', 'retryable_failure'])->where('due_at', '<=', now())->where(fn ($lease) => $lease->whereNull('lease_until')->orWhere('lease_until', '<=', now()))->update(['lease_until' => now()->addSeconds(30)]);
