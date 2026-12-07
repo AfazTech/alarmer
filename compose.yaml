@@ -1,5 +1,6 @@
 name: alarmer
 x-app: &app
+  image: alarmer:local
   build: .
   env_file: .env
   environment:

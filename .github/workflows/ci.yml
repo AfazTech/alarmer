@@ -53,5 +53,30 @@ jobs:
           DB_PASSWORD: ci-test-only
           REDIS_HOST: 127.0.0.1
           REDIS_PORT: 6379
-      - run: cp .env.example .env && DB_PASSWORD=ci-test-only docker compose config --quiet
-      - run: docker build -t alarmer-ci .
+      - name: Validate Compose and build image
+        run: |
+          cp .env.example .env
+          sed -i 's|^APP_KEY=.*|APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=|;s|^DB_PASSWORD=.*|DB_PASSWORD=ci-test-only|' .env
+          docker compose config --quiet
+          if ! docker build --progress=plain -t alarmer:local . > /tmp/alarmer-docker-build.log 2>&1; then
+            tail -80 /tmp/alarmer-docker-build.log
+            echo "::error title=Docker build failed::$(tail -12 /tmp/alarmer-docker-build.log | tr '\n' ' ' | cut -c1-1600)"
+            exit 1
+          fi
+      - name: Compose smoke test
+        run: |
+          docker compose up -d --wait db redis
+          docker compose run --rm --no-deps web php artisan migrate --force
+          docker compose up -d --no-build
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/up && curl -fsS http://127.0.0.1:8000/ready && docker compose exec -T worker php artisan horizon:status; then
+              docker compose exec -T scheduler php artisan schedule:list
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs --tail=80 web worker scheduler
+          exit 1
+      - name: Tear down disposable stack
+        if: always()
+        run: docker compose down -v || true

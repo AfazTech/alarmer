@@ -17,7 +17,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/workspaces', [WorkspaceController::class, 'index'])->name('workspaces.index');
     Route::get('/workspaces/{workspace}', [WorkspaceController::class, 'show'])->name('workspaces.show');
     Route::post('/workspaces/{workspace}/members', [MemberController::class, 'store'])->name('members.store');
-    Route::delete('/workspaces/{workspace}/members/{member}', [MemberController::class, 'destroy'])->name('members.destroy');
+    Route::delete('/workspaces/{workspace}/members/{member}', [MemberController::class, 'destroy'])->whereNumber('member')->name('members.destroy');
     Route::post('/workspaces/{workspace}/keys', [WorkspaceController::class, 'issue'])->name('keys.issue')->middleware('throttle:10,1');
     Route::delete('/workspaces/{workspace}/keys/{key}', [WorkspaceController::class, 'revoke'])->name('keys.revoke');
 });
