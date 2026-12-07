@@ -6,7 +6,7 @@ Alarmer receives alerts from external sources or schedules, normalizes them, eva
 
 ## Project status
 
-P0 foundation is under verification on the development branch. See [installation](docs/INSTALL.md) and [verification status](docs/FOUNDATION-STATUS.md). Alert processing is not implemented yet.
+P0 foundation is complete and verified on the development branch. See [installation](docs/INSTALL.md) and [verification status](docs/FOUNDATION-STATUS.md). P1 alert ingestion and processing is the next development phase.
 
 ## Development documentation
 

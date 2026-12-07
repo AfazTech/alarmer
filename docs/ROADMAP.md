@@ -3,11 +3,11 @@
 All items start incomplete. Do not mark a checkbox until the feature works and its acceptance evidence is recorded. Phases may be split into small vertical slices, but dependencies and quality gates must be respected. For implementation evidence and outstanding acceptance checks, see [FOUNDATION-STATUS.md](FOUNDATION-STATUS.md).
 
 ## P0 — Foundation
-- [ ] Bootstrap supported Laravel/PHP stack, lock dependencies, configure environment and Compose (MariaDB, Redis, web, worker, scheduler).
-- [ ] Create modular conventions, shared contracts, CI, formatter/static analysis, test suite and ADR log.
-- [ ] Implement owner setup, authentication, workspace membership, RBAC, scoped API tokens; registration disabled by default.
-- [ ] Establish app shell, health endpoints, secret handling, audit baseline and migrations.
-Gate: clean install documented; automated tests prove cross-workspace authorization; CI runs build/tests, including MariaDB integration; no real credentials.
+- [x] Bootstrap supported Laravel/PHP stack, lock dependencies, configure environment and Compose (MariaDB, Redis, web, worker, scheduler).
+- [x] Create modular conventions, shared contracts, CI, formatter/static analysis, test suite and ADR log.
+- [x] Implement owner setup, authentication, workspace membership, RBAC, scoped API tokens; registration disabled by default.
+- [x] Establish app shell, health endpoints, secret handling, audit baseline and migrations.
+Gate: PASSED on 2026-12-07 ([CI run 47775839128](https://github.com/AfazTech/alarmer/actions/runs/47775839128), commit `0ef6fb5`). clean install documented; automated tests prove cross-workspace authorization; CI runs build/tests, including MariaDB integration; no real credentials.
 
 ## P1 — Reliable vertical slice
 - [ ] Implement native API and webhook source, authenticated durable ingress, canonical contract and transactional outbox.
