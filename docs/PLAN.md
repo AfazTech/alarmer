@@ -1,6 +1,6 @@
 # Alarmer — product plan
 
-Status: agreed product direction, implementation not started. Technical defaults are proposals governed by AGENTS.md. Initial deployment is personal/self-hosted; public SaaS readiness is an architectural constraint, not a demand to launch billing immediately.
+Status: agreed product direction, foundation implementation in progress. Technical defaults are proposals governed by AGENTS.md. Initial deployment is personal/self-hosted; public SaaS readiness is an architectural constraint, not a demand to launch billing immediately.
 
 ## 1. Product boundary
 

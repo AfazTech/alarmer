@@ -3,6 +3,7 @@
 use App\Models\User;
 use App\Modules\Identity\Application\InitializeOwner;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('alarmer:install', function (): int {
@@ -22,6 +23,12 @@ Artisan::command('alarmer:install', function (): int {
 })->purpose('Initialize the first owner via a trusted local console');
 
 Artisan::command('alarmer:user:create', function (): int {
+    if (! DB::table('installation_state')->where('id', 1)->whereNotNull('initialized_at')->exists()) {
+        $this->error('Initialize the owner first.');
+
+        return 1;
+    }
+
     $data = ['name' => $this->ask('Name'), 'email' => strtolower((string) $this->ask('Email')), 'password' => $this->secret('Password (minimum 12 characters)')];
     if (! is_string($data['password']) || $data['password'] !== $this->secret('Confirm password')) {
         $this->error('Passwords do not match.');

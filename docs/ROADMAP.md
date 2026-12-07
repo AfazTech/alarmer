@@ -1,6 +1,6 @@
 # Development roadmap
 
-All items start incomplete. Do not mark a checkbox until the feature works and its acceptance evidence is recorded. Phases may be split into small vertical slices, but dependencies and quality gates must be respected. The repository currently contains documentation only; there are no implementation or test results yet.
+All items start incomplete. Do not mark a checkbox until the feature works and its acceptance evidence is recorded. Phases may be split into small vertical slices, but dependencies and quality gates must be respected. For implementation evidence and outstanding acceptance checks, see [FOUNDATION-STATUS.md](FOUNDATION-STATUS.md).
 
 ## P0 — Foundation
 - [ ] Bootstrap supported Laravel/PHP stack, lock dependencies, configure environment and Compose (MariaDB, Redis, web, worker, scheduler).

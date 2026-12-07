@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Contracts\WorkspaceAuthorization;
 use App\Models\User;
+use App\Modules\Identity\Application\ApiKeys;
 use App\Modules\Identity\Application\InitializeOwner;
 use App\Modules\Identity\Infrastructure\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -50,6 +52,22 @@ class IdentityTest extends TestCase
         $this->delete('/workspaces/'.$first->id.'/keys/'.$key->id)->assertRedirect();
         $this->getJson('/api/v1/workspaces/'.$first->id)->assertUnauthorized();
         $this->assertDatabaseHas('audit_logs', ['workspace_id' => $first->id, 'action' => 'api_key.revoked']);
+    }
+
+    public function test_token_expiry_and_scope_are_enforced(): void
+    {
+        $owner = $this->owner();
+        $space = Workspace::firstOrFail();
+        $this->assertNotNull(app(WorkspaceAuthorization::class)->role($owner, $space->id));
+        $token = app(ApiKeys::class)->issue($owner, $space->id, 'short-lived', 1);
+        $hash = hash('sha256', $token);
+        $this->actingAs($owner)->get('/workspaces/'.$space->id)->assertOk()->assertDontSee($hash)->assertDontSee($token);
+        $this->getJson('/api/v1/workspaces/'.$space->id)->assertUnauthorized();
+        $this->withToken($token)->getJson('/api/v1/workspaces/'.$space->id)->assertOk();
+        DB::table('api_keys')->where('token_hash', $hash)->update(['scopes' => '[]']);
+        $this->getJson('/api/v1/workspaces/'.$space->id)->assertForbidden();
+        DB::table('api_keys')->where('token_hash', $hash)->update(['expires_at' => now()->subMinute()]);
+        $this->getJson('/api/v1/workspaces/'.$space->id)->assertUnauthorized();
     }
 
     public function test_viewer_cannot_manage_keys(): void

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Identity\Application;
 
+use App\Contracts\WorkspaceAuthorization;
 use App\Models\User;
 use App\Modules\Identity\Domain\MembershipRole;
 use Illuminate\Support\Facades\DB;
@@ -9,7 +10,7 @@ use Illuminate\Support\Str;
 
 final class ApiKeys
 {
-    public function __construct(private WorkspaceAccess $access, private Audit $audit) {}
+    public function __construct(private WorkspaceAuthorization $access, private Audit $audit) {}
 
     public function issue(User $user, string $workspace, string $name, int $days): string
     {

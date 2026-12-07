@@ -2,8 +2,8 @@
 
 namespace App\Modules\Identity\Presentation;
 
+use App\Contracts\WorkspaceAuthorization;
 use App\Modules\Identity\Application\ApiKeys;
-use App\Modules\Identity\Application\WorkspaceAccess;
 use App\Modules\Identity\Domain\MembershipRole;
 use App\Modules\Identity\Infrastructure\Workspace;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +16,7 @@ use Inertia\Response as InertiaResponse;
 
 final class WorkspaceController
 {
-    public function __construct(private WorkspaceAccess $access, private ApiKeys $keys) {}
+    public function __construct(private WorkspaceAuthorization $access, private ApiKeys $keys) {}
 
     public function index(Request $request): InertiaResponse
     {

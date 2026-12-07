@@ -2,6 +2,7 @@
 
 namespace App\Modules\Identity\Application;
 
+use App\Contracts\WorkspaceAuthorization;
 use App\Models\User;
 use App\Modules\Identity\Domain\MembershipRole;
 use Illuminate\Support\Facades\DB;
@@ -9,7 +10,7 @@ use Illuminate\Validation\ValidationException;
 
 final class Members
 {
-    public function __construct(private WorkspaceAccess $access, private Audit $audit) {}
+    public function __construct(private WorkspaceAuthorization $access, private Audit $audit) {}
 
     public function assign(User $actor, string $workspace, string $email, MembershipRole $role): void
     {

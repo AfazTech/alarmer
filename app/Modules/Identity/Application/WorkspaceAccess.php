@@ -2,11 +2,12 @@
 
 namespace App\Modules\Identity\Application;
 
+use App\Contracts\WorkspaceAuthorization;
 use App\Models\User;
 use App\Modules\Identity\Domain\MembershipRole;
 use Illuminate\Support\Facades\DB;
 
-final class WorkspaceAccess
+final class WorkspaceAccess implements WorkspaceAuthorization
 {
     public function role(User $user, string $workspaceId): ?MembershipRole
     {
