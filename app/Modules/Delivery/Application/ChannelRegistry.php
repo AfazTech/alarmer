@@ -25,6 +25,11 @@ final class ChannelRegistry
         return $this->drivers[$channel] ?? null;
     }
 
+    public function capabilities(): array
+    {
+        return array_map(fn (ChannelDriver $driver) => $driver->capabilities(), $this->drivers);
+    }
+
     public function configuration(string $channel, array $input): array
     {
         $driver = $this->get($channel);

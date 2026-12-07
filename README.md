@@ -17,3 +17,5 @@ P0 foundation is complete and verified. See [installation](docs/INSTALL.md) and 
 - [Development roadmap](docs/ROADMAP.md) — implementation sequence and gates
 
 Start with `AGENTS.md` and the roadmap before implementing features.
+
+P3 communications are in progress. The initial [outbound channel drivers and gateway contract](docs/CHANNELS.md) add Bale and authenticated HTTPS gateway drivers for SMS, voice call and push. No live provider delivery has been verified.

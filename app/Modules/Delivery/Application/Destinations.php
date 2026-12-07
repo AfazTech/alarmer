@@ -17,7 +17,7 @@ final class Destinations
     public function create(User $actor, string $workspace, array $data): string
     {
         $this->authorize($actor, $workspace);
-        validator($data, ['name' => 'required|string|max:100', 'channel' => 'required|string|max:16', 'target' => 'required|string|max:2048', 'token' => 'nullable|string|max:256', 'interval_seconds' => 'required|integer|min:1|max:3600'])->validate();
+        validator($data, ['name' => 'required|string|max:100', 'channel' => 'required|string|max:16', 'target' => 'required|string|max:2048', 'token' => 'nullable|string|max:256', 'endpoint' => 'nullable|string|max:2048', 'interval_seconds' => 'required|integer|min:1|max:3600'])->validate();
         $configuration = $this->channels->configuration($data['channel'], $data);
 
         return DB::transaction(function () use ($actor, $workspace, $data, $configuration): string {

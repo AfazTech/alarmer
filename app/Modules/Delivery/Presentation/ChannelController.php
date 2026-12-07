@@ -1,0 +1,33 @@
+<?php
+
+namespace App\Modules\Delivery\Presentation;
+
+use App\Contracts\WorkspaceAuthorization;
+use App\Modules\Delivery\Application\ChannelRegistry;
+use App\Modules\Identity\Domain\MembershipRole;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+use Inertia\Response;
+
+final class ChannelController
+{
+    public function __construct(private WorkspaceAuthorization $access, private ChannelRegistry $channels) {}
+
+    public function index(Request $request, string $workspace): Response
+    {
+        abort_unless($this->access->allows($request->user(), $workspace, MembershipRole::Owner, MembershipRole::Admin), 403);
+        $capabilities = $this->channels->capabilities();
+        $destinations = DB::table('destinations')->where('workspace_id', $workspace)->select('id', 'name', 'channel', 'enabled', 'interval_seconds')->orderBy('name')->orderBy('id')->paginate(25);
+        $smtpConfigured = config('mail.default') === 'smtp' && (bool) config('mail.mailers.smtp.host') && (bool) config('mail.from.address');
+        $destinations->through(function ($destination) use ($smtpConfigured, $workspace) {
+            $last = DB::table('deliveries')->where('workspace_id', $workspace)->where('destination_id', $destination->id)->orderByDesc('updated_at')->orderByDesc('id')->first(['state', 'updated_at']);
+            $destination->configuration_status = ! $destination->enabled ? 'disabled' : ($destination->channel === 'email' && ! $smtpConfigured ? 'smtp_not_configured' : 'stored_not_live_verified');
+            $destination->last_delivery = $last;
+
+            return $destination;
+        });
+
+        return Inertia::render('Channels', compact('workspace', 'capabilities', 'destinations'));
+    }
+}

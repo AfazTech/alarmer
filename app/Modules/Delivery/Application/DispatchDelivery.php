@@ -85,7 +85,9 @@ final class DispatchDelivery
                 })->where('d.workspace_id', $workspace)->where('a.group_id', $alert->group_id)
                     ->where('d.destination_id', $delivery->destination_id)->where('d.step_key', $delivery->step_key)
                     ->where('d.id', '!=', $id)->whereIn('d.state', ['queued', 'retryable_failure'])->where('d.due_at', '<=', now())
-                    ->where('a.state', 'active')->orderBy('d.id')->limit($destination->channel === 'telegram' ? 14 : 49)->select('d.*')->get();
+                    ->where('a.state', 'active')->orderBy('d.id')->limit(match ($destination->channel) {
+                        'telegram', 'bale' => 14, 'sms', 'call', 'push' => 4, default => 49
+                    })->select('d.*')->get();
                 foreach ($peers as $peer) {
                     $member = DB::table('alerts')->where('workspace_id', $workspace)->where('id', $peer->alert_id)->first();
                     if (app(ExpireAlerts::class)->expire($workspace, $member->id)) {

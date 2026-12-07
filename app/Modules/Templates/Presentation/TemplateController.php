@@ -38,7 +38,7 @@ final class TemplateController
     public function preview(Request $request, string $workspace): JsonResponse
     {
         $this->templates->authorize($request->user(), $workspace);
-        $data = $request->validate(['definition' => 'required|string|max:65536', 'context' => 'required|string|max:65536', 'channel' => 'required|in:telegram,email,webhook']);
+        $data = $request->validate(['definition' => 'required|string|max:65536', 'context' => 'required|string|max:65536', 'channel' => 'required|in:telegram,email,webhook,bale,sms,call,push']);
 
         try {
             $result = Renderer::render($this->decode($data['definition']), $data['channel'], $this->decode($data['context']));

@@ -137,7 +137,7 @@ final class AlertController
 
     public function destination(Request $request, string $workspace): RedirectResponse
     {
-        $this->destinations->create($request->user(), $workspace, $request->only(['name', 'channel', 'target', 'token', 'interval_seconds']));
+        $this->destinations->create($request->user(), $workspace, $request->only(['name', 'channel', 'target', 'token', 'endpoint', 'interval_seconds']));
 
         return redirect()->route('alerts.index', $workspace);
     }

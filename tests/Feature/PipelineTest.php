@@ -80,6 +80,31 @@ class PipelineTest extends TestCase
         return $provider;
     }
 
+    public function test_gateway_destination_and_diagnostics_are_scoped_and_redacted(): void
+    {
+        [$owner, $workspace, $source, , $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $path = '/workspaces/'.$workspace->id;
+        $token = str_repeat('secret', 8);
+        $endpoint = 'https://gateway.example.invalid/send';
+        $target = '+12025550123';
+        $this->actingAs($owner)->post($path.'/destinations', ['name' => 'SMS', 'channel' => 'sms', 'token' => $token, 'endpoint' => $endpoint, 'target' => $target, 'interval_seconds' => 1])->assertRedirect();
+        $destination = DB::table('destinations')->where('channel', 'sms')->first();
+        $this->assertStringNotContainsString($token, $destination->configuration);
+        $definition['nodes'][0]['destinations'] = [$destination->id];
+        $definition['nodes'][0]['template'] = ['sms' => '{{ event.title }}'];
+        app(Rules::class)->publish($owner, $workspace->id, 'SMS', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'sms', '2026-12-07T10:00:00Z');
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertSame('sms', $fake->calls[0][0]);
+        $this->assertSame(['endpoint' => $endpoint, 'token' => $token, 'target' => $target], $fake->calls[0][1]);
+        $this->assertSame(['body' => 'BGP down'], $fake->calls[0][2]['rendered']);
+        $this->get($path.'/channels')->assertOk()->assertSee('stored_not_live_verified')->assertSee('accepted')->assertDontSee($token)->assertDontSee($endpoint)->assertDontSee($target);
+        $other = Workspace::create(['name' => 'Other']);
+        $this->get('/workspaces/'.$other->id.'/channels')->assertForbidden();
+        $this->assertCount(1, $fake->calls);
+    }
+
     public function test_optional_recovery_notification_is_independent_of_firing_delivery(): void
     {
         [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();

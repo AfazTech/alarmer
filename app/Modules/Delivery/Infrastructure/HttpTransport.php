@@ -2,10 +2,11 @@
 
 namespace App\Modules\Delivery\Infrastructure;
 
+use App\Modules\Delivery\Domain\GatewayTransport;
 use App\Modules\Delivery\Domain\JsonTransport;
 use App\Modules\Delivery\Domain\Outcome;
 
-final class HttpTransport implements JsonTransport
+final class HttpTransport implements GatewayTransport, JsonTransport
 {
     public static function host(string $url): ?string
     {
@@ -28,6 +29,20 @@ final class HttpTransport implements JsonTransport
 
     public function post(string $url, array $body, string $deliveryId, bool $telegram = false): Outcome
     {
+        return $this->request($url, $body, $deliveryId, $telegram);
+    }
+
+    public function postGateway(string $url, string $token, array $body, string $deliveryId): Outcome
+    {
+        if (! preg_match('/^[A-Za-z0-9._~+\/=:-]{16,256}$/D', $token)) {
+            return new Outcome('permanent_failure', 'invalid_gateway_token');
+        }
+
+        return $this->request($url, $body, $deliveryId, false, $token);
+    }
+
+    private function request(string $url, array $body, string $deliveryId, bool $telegram, ?string $token = null): Outcome
+    {
         $host = self::host($url);
         if ($host === null || ! function_exists('curl_init')) {
             return new Outcome('permanent_failure', 'invalid_https_destination');
@@ -45,10 +60,14 @@ final class HttpTransport implements JsonTransport
         $response = '';
         $retryAfter = 0;
         $curl = curl_init($url);
+        $headers = ['Content-Type: application/json', 'Accept: application/json', 'Idempotency-Key: '.$deliveryId];
+        if ($token !== null) {
+            $headers[] = 'Authorization: Bearer '.$token;
+        }
         curl_setopt_array($curl, [
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => json_encode($body, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json', 'Idempotency-Key: '.$deliveryId],
+            CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RESOLVE => [$host.':443:'.$ips[0]],
             CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
             CURLOPT_PROXY => '',
@@ -88,7 +107,7 @@ final class HttpTransport implements JsonTransport
 
             return new Outcome('unknown', 'transport_uncertain');
         }
-        $decoded = $telegram ? json_decode($response, true) : null;
+        $decoded = ($telegram || $token !== null) ? json_decode($response, true) : null;
         if ($status === 429) {
             $delay = $telegram ? (int) ($decoded['parameters']['retry_after'] ?? 0) : 0;
 
@@ -97,6 +116,14 @@ final class HttpTransport implements JsonTransport
         if ($status >= 200 && $status < 300) {
             if ($telegram && (! is_array($decoded) || ($decoded['ok'] ?? false) !== true)) {
                 return new Outcome('unknown', 'telegram_unconfirmed');
+            }
+
+            if ($token !== null) {
+                if (! is_array($decoded) || ($decoded['accepted'] ?? null) !== true || ! is_string($decoded['id'] ?? null) || ! preg_match('/^[A-Za-z0-9._:-]{1,128}$/D', $decoded['id'])) {
+                    return new Outcome('unknown', 'gateway_unconfirmed');
+                }
+
+                return new Outcome('accepted', providerId: $decoded['id']);
             }
 
             return new Outcome('accepted', providerId: $telegram && isset($decoded['result']['message_id']) ? (string) $decoded['result']['message_id'] : null);

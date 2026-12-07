@@ -6,6 +6,9 @@ interface ChannelDriver
 {
     public function channel(): string;
 
+    /** Public capability metadata only; never credentials or destinations. */
+    public function capabilities(): array;
+
     /** Return a validated, storable configuration or throw a validation exception. */
     public function configuration(array $input): array;
 

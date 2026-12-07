@@ -10,7 +10,7 @@ final class Renderer
 {
     public static function validate(mixed $definition): array
     {
-        if (! is_array($definition) || $definition === [] || array_diff(array_keys($definition), ['telegram', 'email', 'webhook'])) {
+        if (! is_array($definition) || $definition === [] || array_diff(array_keys($definition), ['telegram', 'email', 'webhook', 'bale', 'sms', 'call', 'push'])) {
             self::invalid('Expected channel template object.');
         }
         foreach ($definition as $channel => $value) {
@@ -45,9 +45,12 @@ final class Renderer
             return compact('subject', 'body');
         }
         $body = self::text($value, $context, $channel === 'webhook');
-        if ($channel === 'telegram') {
-            if ($body === '' || mb_strlen($body) > 4000) {
-                self::invalid('Telegram requires 1\u20134000 characters.');
+        if (in_array($channel, ['telegram', 'bale', 'sms', 'call', 'push'], true)) {
+            $limit = match ($channel) {
+                'sms' => 1600, 'call', 'push' => 2000, default => 4000
+            };
+            if ($body === '' || mb_strlen($body) > $limit) {
+                self::invalid('Text output exceeds channel bounds.');
             }
 
             return ['body' => $body];

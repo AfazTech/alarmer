@@ -4,6 +4,7 @@ use App\Http\Controllers\ReadinessController;
 use App\Modules\Adapters\Presentation\AdapterController;
 use App\Modules\Alerts\Presentation\AlertController;
 use App\Modules\Alerts\Presentation\MaintenanceController;
+use App\Modules\Delivery\Presentation\ChannelController;
 use App\Modules\Identity\Presentation\MemberController;
 use App\Modules\Identity\Presentation\SessionController;
 use App\Modules\Identity\Presentation\WorkspaceController;
@@ -41,6 +42,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/workspaces/{workspace}/maintenance', [MaintenanceController::class, 'index'])->name('maintenance.index');
     Route::post('/workspaces/{workspace}/maintenance', [MaintenanceController::class, 'store'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/maintenance/{window}/toggle', [MaintenanceController::class, 'toggle']);
+    Route::get('/workspaces/{workspace}/channels', [ChannelController::class, 'index'])->name('channels.index');
     Route::get('/workspaces/{workspace}/alerts', [AlertController::class, 'index'])->name('alerts.index');
     Route::get('/workspaces/{workspace}/alerts/{alert}', [AlertController::class, 'show'])->name('alerts.show');
     Route::post('/workspaces/{workspace}/alerts/{alert}/resolve', [AlertController::class, 'resolve'])->name('alerts.resolve');

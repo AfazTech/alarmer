@@ -8,13 +8,18 @@ use App\Modules\Delivery\Domain\JsonTransport;
 use App\Modules\Delivery\Domain\Outcome;
 use Illuminate\Validation\ValidationException;
 
-final class TelegramDriver implements ChannelDriver
+class TelegramDriver implements ChannelDriver
 {
     public function __construct(private JsonTransport $http) {}
 
     public function channel(): string
     {
         return 'telegram';
+    }
+
+    public function capabilities(): array
+    {
+        return ['provider' => 'telegram_bot', 'target' => 'chat_id', 'max_body' => 4000, 'authentication' => 'bot_token', 'inbound' => false, 'interactive' => false, 'receipts' => false, 'test_mode' => 'preview'];
     }
 
     public function configuration(array $input): array
@@ -26,8 +31,13 @@ final class TelegramDriver implements ChannelDriver
         return ['target' => $input['target'], 'token' => $input['token']];
     }
 
+    protected function baseUrl(): string
+    {
+        return 'https://api.telegram.org/bot';
+    }
+
     public function send(array $configuration, array $payload, string $deliveryId): Outcome
     {
-        return $this->http->post('https://api.telegram.org/bot'.$configuration['token'].'/sendMessage', ['chat_id' => $configuration['target'], 'text' => mb_substr(ChannelRegistry::message($payload), 0, 4000)], $deliveryId, true);
+        return $this->http->post($this->baseUrl().$configuration['token'].'/sendMessage', ['chat_id' => $configuration['target'], 'text' => mb_substr(ChannelRegistry::message($payload), 0, 4000)], $deliveryId, true);
     }
 }
