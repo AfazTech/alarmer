@@ -20,6 +20,10 @@ final class InitializeOwner
             'workspace' => 'required|string|max:100',
         ])->validate();
 
+        if (strlen($password) > 72) {
+            throw ValidationException::withMessages(['password' => 'Password must not exceed 72 bytes.']);
+        }
+
         return DB::transaction(function () use ($name, $email, $password, $workspace): User {
             $state = DB::table('installation_state')->where('id', 1)->lockForUpdate()->first();
             if (! $state || $state->initialized_at !== null || User::query()->exists()) {

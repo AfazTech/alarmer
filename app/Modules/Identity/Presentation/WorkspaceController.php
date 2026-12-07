@@ -36,7 +36,9 @@ final class WorkspaceController
         $keys = $manage ? DB::table('api_keys')->where('workspace_id', $workspace)->select('id', 'name', 'expires_at', 'revoked_at')->orderByDesc('created_at')->paginate(25, pageName: 'keys') : [];
         $audit = $manage ? DB::table('audit_logs')->where('workspace_id', $workspace)->select('action', 'created_at')->orderByDesc('created_at')->paginate(25, pageName: 'audit') : [];
 
-        return Inertia::render('Workspace', ['space' => $space, 'role' => $role->value, 'manage' => $manage, 'keys' => $keys, 'audit' => $audit]);
+        $members = $role === MembershipRole::Owner ? DB::table('memberships')->join('users', 'users.id', '=', 'memberships.user_id')->where('memberships.workspace_id', $workspace)->select('users.id', 'users.name', 'users.email', 'memberships.role')->orderBy('users.id')->paginate(25, pageName: 'members') : [];
+
+        return Inertia::render('Workspace', ['space' => $space, 'role' => $role->value, 'manage' => $manage, 'keys' => $keys, 'audit' => $audit, 'members' => $members]);
     }
 
     public function issue(Request $request, string $workspace): Response

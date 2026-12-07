@@ -18,3 +18,22 @@ Artisan::command('alarmer:install', function (): int {
 
     return 0;
 })->purpose('Initialize the first owner via a trusted local console');
+
+Artisan::command('alarmer:user:create', function (): int {
+    $data = ['name' => $this->ask('Name'), 'email' => strtolower((string) $this->ask('Email')), 'password' => $this->secret('Password (minimum 12 characters)')];
+    if (! is_string($data['password']) || $data['password'] !== $this->secret('Confirm password')) {
+        $this->error('Passwords do not match.');
+
+        return 1;
+    }
+    validator($data, ['name' => 'required|string|max:100', 'email' => 'required|email|max:254|unique:users,email', 'password' => 'required|string|min:12|max:72'])->validate();
+    if (strlen($data['password']) > 72) {
+        $this->error('Password must not exceed 72 bytes.');
+
+        return 1;
+    }
+    \App\Models\User::create($data);
+    $this->info('User created. Assign workspace membership as owner.');
+
+    return 0;
+})->purpose('Provision an account from the trusted local console');

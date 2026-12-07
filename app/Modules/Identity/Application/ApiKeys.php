@@ -14,6 +14,7 @@ final class ApiKeys
     public function issue(User $user, string $workspace, string $name, int $days): string
     {
         return DB::transaction(function () use ($user, $workspace, $name, $days): string {
+            DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
             abort_unless($this->access->allows($user, $workspace, MembershipRole::Owner, MembershipRole::Admin), 403);
             $id = (string) Str::ulid();
             $token = 'alm_'.bin2hex(random_bytes(32));
@@ -32,6 +33,7 @@ final class ApiKeys
     public function revoke(User $user, string $workspace, string $id): void
     {
         DB::transaction(function () use ($user, $workspace, $id): void {
+            DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
             abort_unless($this->access->allows($user, $workspace, MembershipRole::Owner, MembershipRole::Admin), 403);
             $key = DB::table('api_keys')->where('workspace_id', $workspace)->where('id', $id)->lockForUpdate()->first();
             abort_unless($key, 404);
