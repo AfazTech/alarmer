@@ -7,16 +7,51 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: alarmer_test
+          MARIADB_USER: alarmer_test
+          MARIADB_PASSWORD: ci-test-only
+          MARIADB_ROOT_PASSWORD: ci-root-only
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=20
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd="redis-cli ping" --health-interval=5s --health-timeout=3s --health-retries=10
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, pdo_sqlite, pdo_mysql, redis
+          extensions: mbstring, pdo_sqlite, pdo_mysql, redis, pcntl, posix
           tools: composer:v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: test -f composer.lock && test -f package-lock.json
       - run: composer validate
       - run: composer install --no-interaction --prefer-dist
       - run: composer audit
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run typecheck
+      - run: npm run build
       - run: find app bootstrap routes public tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: composer test
       - run: composer lint
+      - run: composer analyse
+      - run: vendor/bin/phpunit -c phpunit.mariadb.xml
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USERNAME: alarmer_test
+          DB_PASSWORD: ci-test-only
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: 6379
+      - run: cp .env.example .env && DB_PASSWORD=ci-test-only docker compose config --quiet
+      - run: docker build -t alarmer-ci .

@@ -1,7 +1,9 @@
 <?php
 
+use App\Models\User;
 use App\Modules\Identity\Application\InitializeOwner;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('alarmer:install', function (): int {
     $name = $this->ask('Owner name');
@@ -32,8 +34,10 @@ Artisan::command('alarmer:user:create', function (): int {
 
         return 1;
     }
-    \App\Models\User::create($data);
+    User::create($data);
     $this->info('User created. Assign workspace membership as owner.');
 
     return 0;
 })->purpose('Provision an account from the trusted local console');
+
+Schedule::command('horizon:snapshot')->everyFiveMinutes();
