@@ -1,0 +1,22 @@
+name: Foundation CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_sqlite, pdo_pgsql, redis
+          tools: composer:v2
+      - run: composer validate --strict --no-check-lock
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer audit
+      - run: find app bootstrap routes public tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: composer test
+      - run: composer lint
