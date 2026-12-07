@@ -101,6 +101,33 @@ final class AlertController
         return redirect()->route('alerts.index', $workspace);
     }
 
+    public function ruleHistory(Request $request, string $workspace, string $rule): Response
+    {
+        $this->rules->authorize($request->user(), $workspace);
+        $record = DB::table('rules')->where('workspace_id', $workspace)->where('id', $rule)->first();
+        abort_unless($record, 404);
+        $versions = DB::table('rule_versions')->where('workspace_id', $workspace)->where('rule_id', $record->id)->orderByDesc('revision')->paginate(25);
+
+        return Inertia::render('RuleHistory', ['workspace' => $workspace, 'rule' => $record, 'versions' => $versions]);
+    }
+
+    public function rollback(Request $request, string $workspace, string $rule): RedirectResponse
+    {
+        $data = $request->validate(['revision' => 'required|integer|min:1']);
+        DB::transaction(function () use ($request, $workspace, $rule, $data): void {
+            DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
+            $this->rules->authorize($request->user(), $workspace);
+            $record = DB::table('rules')->where('workspace_id', $workspace)->where('id', $rule)->first();
+            abort_unless($record, 404);
+            $version = DB::table('rule_versions')->where('workspace_id', $workspace)->where('rule_id', $record->id)->where('revision', $data['revision'])->first();
+            abort_unless($version, 404);
+            // Revalidate against current workspace configuration and publish a new immutable revision.
+            $this->rules->publish($request->user(), $workspace, $record->name, $version->definition, $record->id);
+        }, 3);
+
+        return redirect()->route('rules.history', [$workspace, $rule]);
+    }
+
     public function toggleRule(Request $request, string $workspace, string $rule): RedirectResponse
     {
         $this->rules->toggle($request->user(), $workspace, $rule);
@@ -124,7 +151,7 @@ final class AlertController
 
     private function alerts(string $workspace, ?string $state)
     {
-        return DB::table('alerts')->where('workspace_id', $workspace)->when($state, fn ($q) => $q->where('state', $state))->select('id', 'rule_id', 'rule_version_id', 'title', 'severity', 'state', 'occurrences', 'created_at', 'resolved_at', 'acknowledged_at', 'acknowledged_by', 'silenced_until', 'expires_at', 'expired_at', 'storm_suppressed')->orderByDesc('id');
+        return DB::table('alerts')->where('workspace_id', $workspace)->when($state, fn ($q) => $q->where('state', $state))->select('id', 'rule_id', 'rule_version_id', 'title', 'severity', 'state', 'occurrences', 'created_at', 'resolved_at', 'acknowledged_at', 'acknowledged_by', 'silenced_until', 'expires_at', 'expired_at', 'storm_suppressed', 'group_id')->orderByDesc('id');
     }
 
     private function detail(string $workspace, string $id): array
@@ -138,11 +165,13 @@ final class AlertController
         $timeline = DB::table('alert_timeline')->where('workspace_id', $workspace)->where('alert_id', $alert->id)->select('id', 'action', 'event_id', 'details', 'created_at')->orderByDesc('id')->paginate(25, pageName: 'timeline')->withQueryString();
         $deliveries = DB::table('deliveries as d')->join('destinations as t', function ($join): void {
             $join->on('d.workspace_id', '=', 't.workspace_id')->on('d.destination_id', '=', 't.id');
-        })->where('d.workspace_id', $workspace)->where('d.alert_id', $alert->id)->select('d.id', 't.name', 't.channel', 'd.state', 'd.attempt_count', 'd.max_attempts', 'd.due_at', 'd.step_key', 'd.stop_on_ack', 'd.respect_silence')->orderBy('d.id')->get();
+        })->where('d.workspace_id', $workspace)->where('d.alert_id', $alert->id)->select('d.id', 't.name', 't.channel', 'd.state', 'd.attempt_count', 'd.max_attempts', 'd.due_at', 'd.step_key', 'd.phase', 'd.stop_on_ack', 'd.respect_silence')->orderBy('d.id')->get();
         $attempts = DB::table('delivery_attempts as a')->join('deliveries as d', function ($join): void {
             $join->on('a.workspace_id', '=', 'd.workspace_id')->on('a.delivery_id', '=', 'd.id');
-        })->where('d.workspace_id', $workspace)->where('d.alert_id', $alert->id)->select('a.id', 'a.delivery_id', 'a.number', 'a.state', 'a.error_code', 'a.provider_id', 'a.started_at', 'a.finished_at')->orderByDesc('a.id')->paginate(25, pageName: 'attempts')->withQueryString();
+        })->where('d.workspace_id', $workspace)->where('d.alert_id', $alert->id)->select('a.id', 'a.delivery_id', 'a.number', 'a.state', 'a.error_code', 'a.provider_id', 'a.batch_key', 'a.started_at', 'a.finished_at')->orderByDesc('a.id')->paginate(25, pageName: 'attempts')->withQueryString();
 
-        return compact('alert', 'manual', 'actions', 'timeline', 'deliveries', 'attempts');
+        $group = $alert->group_id ? DB::table('alerts')->where('workspace_id', $workspace)->where('group_id', $alert->group_id)->select('id', 'title', 'state', 'severity')->orderBy('id')->paginate(25, pageName: 'group')->withQueryString() : null;
+
+        return compact('alert', 'manual', 'actions', 'timeline', 'deliveries', 'attempts', 'group');
     }
 }

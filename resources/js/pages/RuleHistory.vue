@@ -1,0 +1,7 @@
+<script setup lang="ts">
+import Shell from '../components/Shell.vue';
+defineProps<{workspace:string;csrf:string;rule:{id:string;name:string;active_revision:number};versions:{data:{id:string;revision:number;definition:string;created_at:string}[];prev_page_url:string|null;next_page_url:string|null}}>();
+</script>
+<template><Shell signed-in><p><a :href="'/workspaces/'+workspace+'/alerts'">Back to alerts</a></p><h1>{{rule.name}} revision history</h1><p>Active revision: {{rule.active_revision}}. Rollback creates a new revision; existing alerts keep their original revision.</p>
+<section v-for="v in versions.data" :key="v.id"><h2>Revision {{v.revision}} {{v.revision===rule.active_revision?'(active)':''}}</h2><p>{{v.created_at}}</p><details><summary>Definition</summary><pre>{{JSON.stringify(JSON.parse(v.definition),null,2)}}</pre></details><form v-if="v.revision!==rule.active_revision" method="post" :action="'/workspaces/'+workspace+'/rules/'+rule.id+'/rollback'"><input type="hidden" name="_token" :value="csrf"><input type="hidden" name="revision" :value="v.revision"><button>Publish this definition as new revision</button></form></section><nav class="pagination"><a v-if="versions.prev_page_url" :href="versions.prev_page_url">Previous</a><a v-if="versions.next_page_url" :href="versions.next_page_url">Next</a></nav></Shell></template>
+<style scoped>pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>

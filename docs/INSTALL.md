@@ -19,3 +19,7 @@ See [P1 usage and verification](P1-STATUS.md). The scheduler relays ingress and 
 ## P2 scheduled sources
 
 Run migrations before starting the scheduler on this revision. The existing scheduler service invokes alarmer:schedules:relay every ten seconds. See [scheduled sources](SCHEDULING.md) for UI, missed-run and DST semantics. No additional services or dependencies need installation.
+
+## Advanced P2 policy
+
+Run migrations before starting new workers and scheduler. See [P2 status](P2-STATUS.md) for graph, grouping, recovery and template configuration. The scheduler evaluates durable policy decisions and expires alerts every ten seconds; ingestion and delivery workers remain separate. Back up before upgrading; rollback of older delivery uniqueness constraints may be impossible when repeated logical steps exist.

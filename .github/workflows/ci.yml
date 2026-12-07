@@ -39,6 +39,7 @@ jobs:
       - run: composer audit
       - run: npm ci
       - run: npm audit --audit-level=high
+      - run: node --test tests/frontend/policy-graph.test.mjs
       - run: npm run typecheck
       - run: npm run build
       - run: find app bootstrap routes public tests -name '*.php' -print0 | xargs -0 -n1 php -l

@@ -37,8 +37,19 @@ final class ChannelRegistry
 
     public static function message(array $payload): string
     {
+        if (isset($payload['rendered']['body'])) {
+            return $payload['rendered']['body'];
+        }
+        if (isset($payload['group'])) {
+            $lines = ['Grouped alerts ('.$payload['group']['count'].')'];
+            foreach ($payload['group']['members'] as $member) {
+                $lines[] = '['.$member['severity'].'] '.$member['title'].' ('.$member['alert_id'].')';
+            }
+
+            return implode("\n", $lines);
+        }
         $event = $payload['event'];
 
-        return '['.$event['severity'].'] '.$event['title']."\n".($event['message'] ?? '')."\nAlert: ".$payload['alert_id'];
+        return '['.$event['severity'].'] '.(($payload['phase'] ?? null) === 'recovery' ? 'Resolved: ' : '').$event['title']."\n".($event['message'] ?? '')."\nAlert: ".$payload['alert_id'];
     }
 }

@@ -6,6 +6,7 @@ use App\Modules\Alerts\Application\ExpireAlerts;
 use App\Modules\Alerts\Application\Timeline;
 use App\Modules\Delivery\Domain\Outcome;
 use App\Modules\Delivery\Domain\Provider;
+use App\Modules\Templates\Domain\Renderer;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -41,7 +42,7 @@ final class DispatchDelivery
                 return null;
             }
             $destination = DB::table('destinations')->where('workspace_id', $workspace)->where('id', $delivery->destination_id)->lockForUpdate()->first();
-            if (! $alert || $alert->state !== 'active' || ! $destination || ! $destination->enabled) {
+            if (! $alert || $alert->state !== ($delivery->phase === 'recovery' ? 'resolved' : 'active') || ! $destination || ! $destination->enabled) {
                 $this->state($workspace, $id, 'cancelled');
                 $this->timeline->record($workspace, $delivery->alert_id, 'delivery.cancelled', details: ['delivery_id' => $id]);
 
@@ -77,26 +78,100 @@ final class DispatchDelivery
             DB::table('delivery_attempts')->insert(['id' => (string) Str::ulid(), 'workspace_id' => $workspace, 'delivery_id' => $id, 'number' => $number, 'state' => 'sending', 'started_at' => now()]);
             $this->timeline->record($workspace, $delivery->alert_id, 'delivery.sending', details: ['delivery_id' => $id, 'attempt' => $number]);
 
-            return [$delivery, $destination, $number];
+            $members = [[$delivery, $number, $alert]];
+            if ($alert->group_id && $delivery->phase === 'firing' && ! str_starts_with($delivery->step_key, 'fallback:')) {
+                $peers = DB::table('deliveries as d')->join('alerts as a', function ($join): void {
+                    $join->on('d.workspace_id', '=', 'a.workspace_id')->on('d.alert_id', '=', 'a.id');
+                })->where('d.workspace_id', $workspace)->where('a.group_id', $alert->group_id)
+                    ->where('d.destination_id', $delivery->destination_id)->where('d.step_key', $delivery->step_key)
+                    ->where('d.id', '!=', $id)->whereIn('d.state', ['queued', 'retryable_failure'])->where('d.due_at', '<=', now())
+                    ->where('a.state', 'active')->orderBy('d.id')->limit($destination->channel === 'telegram' ? 14 : 49)->select('d.*')->get();
+                foreach ($peers as $peer) {
+                    $member = DB::table('alerts')->where('workspace_id', $workspace)->where('id', $peer->alert_id)->first();
+                    if (app(ExpireAlerts::class)->expire($workspace, $member->id)) {
+                        continue;
+                    }
+                    if ($peer->stop_on_ack && $member->acknowledged_at) {
+                        $this->state($workspace, $peer->id, 'cancelled');
+
+                        continue;
+                    }
+                    if ($peer->respect_silence && $member->silenced_until && Carbon::parse($member->silenced_until)->gt(now())) {
+                        continue;
+                    }
+                    $n = $peer->attempt_count + 1;
+                    DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $peer->id)->update(['state' => 'sending', 'attempt_count' => $n, 'lease_until' => now()->addSeconds(120), 'updated_at' => now()]);
+                    DB::table('delivery_attempts')->insert(['id' => (string) Str::ulid(), 'workspace_id' => $workspace, 'delivery_id' => $peer->id, 'number' => $n, 'state' => 'sending', 'started_at' => now()]);
+                    $this->timeline->record($workspace, $peer->alert_id, 'delivery.sending', details: ['delivery_id' => $peer->id, 'attempt' => $n]);
+                    $members[] = [$peer, $n, $member];
+                }
+            }
+            $batch = $id;
+            if ($alert->group_id && $delivery->phase === 'firing' && ! str_starts_with($delivery->step_key, 'fallback:')) {
+                $ids = array_map(fn ($member) => $member[0]->id, $members);
+                sort($ids, SORT_STRING);
+                $batch = 'group:'.hash('sha256', implode(':', $ids));
+                foreach ($members as [$memberDelivery, $attempt]) {
+                    DB::table('delivery_attempts')->where('workspace_id', $workspace)->where('delivery_id', $memberDelivery->id)->where('number', $attempt)->update(['batch_key' => $batch]);
+                }
+            }
+
+            return [$delivery, $destination, $number, $members, $batch];
         }, 3);
         if ($claim === null) {
             return;
         }
-        [$delivery, $destination, $number] = $claim;
+        [$delivery, $destination, $number, $members, $batch] = $claim;
         try {
             $config = json_decode(Crypt::decryptString($destination->configuration), true, flags: JSON_THROW_ON_ERROR);
             $payload = json_decode($delivery->payload, true, flags: JSON_THROW_ON_ERROR);
         } catch (Throwable) {
-            $this->finish($workspace, $delivery, $number, new Outcome('permanent_failure', 'invalid_configuration'));
+            $this->finishBatch($workspace, $members, new Outcome('permanent_failure', 'invalid_configuration'));
 
             return;
         }
+        if (str_starts_with($batch, 'group:')) {
+            $payload['group'] = [
+                'id' => $members[0][2]->group_id,
+                'count' => count($members),
+                'members' => array_map(fn ($member) => ['alert_id' => $member[2]->id, 'title' => mb_substr($member[2]->title, 0, 160), 'severity' => $member[2]->severity, 'occurrences' => $member[2]->occurrences], $members),
+            ];
+        }
+        if (isset($payload['template'])) {
+            $template = $payload['template'];
+            unset($payload['template']);
+            $primary = $members[0][2];
+            $context = $payload + [
+                'alert' => ['id' => $primary->id, 'state' => $primary->state, 'severity' => $primary->severity, 'occurrences' => $primary->occurrences, 'acknowledged' => $primary->acknowledged_at !== null],
+                'delivery' => ['id' => $batch],
+            ];
+            try {
+                $rendered = Renderer::render($template, $destination->channel, $context);
+                if ($rendered !== null) {
+                    $payload['rendered'] = $rendered;
+                }
+            } catch (Throwable) {
+                $this->finishBatch($workspace, $members, new Outcome('permanent_failure', 'template_invalid_output'));
+
+                return;
+            }
+        }
         try {
-            $outcome = $this->provider->send($destination->channel, $config, $payload, $id);
+            $outcome = $this->provider->send($destination->channel, $config, $payload, $batch);
         } catch (Throwable) {
             $outcome = new Outcome('unknown', 'provider_uncertain');
         }
-        $this->finish($workspace, $delivery, $number, $outcome);
+        $this->finishBatch($workspace, $members, $outcome);
+    }
+
+    private function finishBatch(string $workspace, array $members, Outcome $outcome): void
+    {
+        DB::transaction(function () use ($workspace, $members, $outcome): void {
+            DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
+            foreach ($members as [$delivery, $number]) {
+                $this->finish($workspace, $delivery, $number, $outcome);
+            }
+        }, 3);
     }
 
     private function finish(string $workspace, object $delivery, int $number, Outcome $outcome): void
@@ -111,7 +186,7 @@ final class DispatchDelivery
             $state = $outcome->state;
             $due = now();
             if ($state === 'retryable_failure') {
-                $active = DB::table('alerts')->where('workspace_id', $workspace)->where('id', $delivery->alert_id)->where('state', 'active')->first();
+                $active = DB::table('alerts')->where('workspace_id', $workspace)->where('id', $delivery->alert_id)->where('state', $current->phase === 'recovery' ? 'resolved' : 'active')->first();
                 if (! $active || ($current->stop_on_ack && $active->acknowledged_at)) {
                     $state = 'cancelled';
                 } elseif ($number >= $delivery->max_attempts) {

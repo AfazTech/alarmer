@@ -27,6 +27,6 @@ final class WebhookDriver implements ChannelDriver
 
     public function send(array $configuration, array $payload, string $deliveryId): Outcome
     {
-        return $this->http->post($configuration['url'], $payload, $deliveryId);
+        return $this->http->post($configuration['url'], $payload['rendered']['json'] ?? $payload, $deliveryId);
     }
 }

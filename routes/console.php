@@ -5,6 +5,7 @@ use App\Modules\Alerts\Application\ExpireAlerts;
 use App\Modules\Delivery\Application\DeliveryRelay;
 use App\Modules\Identity\Application\InitializeOwner;
 use App\Modules\Ingestion\Application\OutboxRelay;
+use App\Modules\Rules\Application\PolicyRelay;
 use App\Modules\Scheduling\Application\ScheduleRelay;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -75,3 +76,5 @@ Artisan::command('alarmer:schedules:relay', function (): int {
 Schedule::command('alarmer:schedules:relay')->everyTenSeconds();
 
 Schedule::call(fn () => app(ExpireAlerts::class)->run())->name('alarmer:expire-alerts')->everyTenSeconds();
+
+Schedule::call(fn () => app(PolicyRelay::class)->run())->name('alarmer:policy-relay')->everyTenSeconds();

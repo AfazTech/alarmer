@@ -33,7 +33,7 @@ final class EmailDriver implements ChannelDriver
         }
         try {
             $message = Mail::mailer('smtp')->raw(ChannelRegistry::message($payload), function ($message) use ($configuration, $payload): void {
-                $message->to($configuration['target'])->subject(str_replace(["\r", "\n"], ' ', $payload['event']['title']));
+                $message->to($configuration['target'])->subject(str_replace(["\r", "\n"], ' ', ($payload['rendered']['subject'] ?? ((($payload['phase'] ?? null) === 'recovery' ? 'Resolved: ' : '').$payload['event']['title']))));
             });
 
             return $message ? new Outcome('accepted') : new Outcome('unknown', 'smtp_unconfirmed');

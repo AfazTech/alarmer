@@ -8,12 +8,12 @@ final class Conditions
 {
     private const PATH = '/^(?:type|title|message|severity|status|resource|external_alert_id|event_id|labels(?:\.[A-Za-z0-9_-]+){1,6}|metadata(?:\.[A-Za-z0-9_-]+){1,6})$/D';
 
-    public static function validPath(mixed $path): bool
+    public static function validPath(mixed $path, bool $alert = false): bool
     {
-        return is_string($path) && strlen($path) <= 128 && preg_match(self::PATH, $path) === 1;
+        return is_string($path) && strlen($path) <= 128 && (preg_match(self::PATH, $path) === 1 || ($alert && in_array($path, ['alert.acknowledged', 'alert.silenced', 'alert.state', 'alert.severity', 'alert.occurrences'], true)));
     }
 
-    public static function validate(mixed $node, int $depth = 0): void
+    public static function validate(mixed $node, int $depth = 0, bool $alert = false): void
     {
         if ($depth > 6 || ! is_array($node) || ! is_string($node['op'] ?? null)) {
             self::invalid();
@@ -25,12 +25,12 @@ final class Conditions
                 self::invalid();
             }
             foreach ($args as $child) {
-                self::validate($child, $depth + 1);
+                self::validate($child, $depth + 1, $alert);
             }
 
             return;
         }
-        if (! self::validPath($node['path'] ?? null) || array_diff(array_keys($node), ['op', 'path', 'value'])) {
+        if (! self::validPath($node['path'] ?? null, $alert) || array_diff(array_keys($node), ['op', 'path', 'value'])) {
             self::invalid();
         }
         if ($op === 'exists' && ! array_key_exists('value', $node)) {

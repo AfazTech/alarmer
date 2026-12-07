@@ -89,8 +89,9 @@ final class EvaluateEvent
             }
             $storm = $definition['storm'] ?? null;
             $suppressed = $storm && DB::table('alerts')->where('workspace_id', $workspace)->where('rule_id', $rule->id)->where('storm_suppressed', false)->where('created_at', '>', now()->subSeconds($storm['window_seconds']))->count() >= $storm['max_alerts'];
+            $group = app(AlertGroups::class)->assign($workspace, $version->id, $event, $definition);
             $id = (string) Str::ulid();
-            DB::table('alerts')->insert(['id' => $id, 'workspace_id' => $workspace, 'rule_id' => $rule->id, 'rule_version_id' => $version->id, 'identity_key' => $key, 'state' => 'active', 'title' => $event['title'], 'severity' => $event['severity'], 'last_occurred_at' => $event['occurred_at'], 'created_at' => now(), 'storm_suppressed' => $suppressed, 'expires_at' => isset($definition['resolve']['expires_after_seconds']) ? now()->addSeconds($definition['resolve']['expires_after_seconds']) : null]);
+            DB::table('alerts')->insert(['id' => $id, 'workspace_id' => $workspace, 'rule_id' => $rule->id, 'rule_version_id' => $version->id, 'identity_key' => $key, 'state' => 'active', 'title' => $event['title'], 'severity' => $event['severity'], 'last_occurred_at' => $event['occurred_at'], 'created_at' => now(), 'storm_suppressed' => $suppressed, 'group_id' => $group, 'expires_at' => isset($definition['resolve']['expires_after_seconds']) ? now()->addSeconds($definition['resolve']['expires_after_seconds']) : null]);
             $this->watermark($workspace, $rule->id, $key, $event['occurred_at'], $id, (bool) $row);
             $this->timeline->record($workspace, $id, 'opened', $eventId);
             if ($suppressed) {
@@ -118,6 +119,8 @@ final class EvaluateEvent
         DB::table('alerts')->where('workspace_id', $workspace)->where('id', $alert)->update(['state' => 'resolved', 'resolved_at' => now()]);
         $this->delivery->cancel($workspace, $alert);
         $this->timeline->record($workspace, $alert, 'resolved', $event, ['actor_id' => $actor]);
+        $row = DB::table('alerts')->where('workspace_id', $workspace)->where('id', $alert)->first();
+        $this->delivery->recovery($workspace, $row, $event);
     }
 
     private function trace(string $workspace, string $event, string $rule, string $version, string $outcome): void

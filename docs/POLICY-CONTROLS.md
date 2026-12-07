@@ -14,4 +14,4 @@ Workspace owners/admins can create and toggle maintenance windows in the Alerts 
 
 Based on main 07e0b15, tested on an isolated Netherlands development environment. SQLite: 35 tests / 370 assertions, 3 intentional integration skips. MariaDB + Redis: 35 tests / 395 assertions, no skips. Pint 90 files passed; Larastan passed; TypeScript and Vite production build passed. Tests include conditional resolution, expiry, storm history, maintenance suppression and release, fallback on permanent failure, no fallback on unknown outcome, and configured priority. Actual external sends were not attempted. The new GitHub CI revision is not yet verified.
 
-Grouping, general graph branching, builders, templates and independent concurrent scheduler/worker acceptance are still open.
+Grouping, graph branching, builders and templates were added in the subsequent [P2 increment](P2-STATUS.md). Independent concurrent scheduler/worker acceptance is still open.

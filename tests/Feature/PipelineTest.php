@@ -17,7 +17,9 @@ use App\Modules\Identity\Application\InitializeOwner;
 use App\Modules\Identity\Infrastructure\Workspace;
 use App\Modules\Ingestion\Application\OutboxRelay;
 use App\Modules\Ingestion\Application\Sources;
+use App\Modules\Rules\Application\PolicyRelay;
 use App\Modules\Rules\Application\Rules;
+use App\Modules\Templates\Application\Templates;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -76,6 +78,112 @@ class PipelineTest extends TestCase
         $this->app->instance(Provider::class, $provider);
 
         return $provider;
+    }
+
+    public function test_optional_recovery_notification_is_independent_of_firing_delivery(): void
+    {
+        [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $definition['resolve']['recovery_destinations'] = [$destination];
+        $definition['resolve']['recovery_template'] = ['webhook' => '{"state": {{json event.status}}, "alert": {{json alert.id}}}'];
+        app(Rules::class)->publish($owner, $workspace->id, 'Recovery notification', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'first', '2026-12-07T10:00:00Z');
+        $this->event($source, 'recovered', '2026-12-07T10:01:00Z', 'recovery');
+        $this->assertDatabaseHas('alerts', ['state' => 'resolved']);
+        $this->assertDatabaseHas('deliveries', ['phase' => 'firing', 'state' => 'cancelled']);
+        $this->assertDatabaseHas('deliveries', ['phase' => 'recovery', 'state' => 'queued']);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertDatabaseHas('deliveries', ['phase' => 'recovery', 'state' => 'accepted']);
+        $this->assertCount(1, $fake->calls);
+        $this->assertSame('recovery', $fake->calls[0][2]['rendered']['json']['state']);
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+    }
+
+    public function test_template_revision_preview_render_and_rollback(): void
+    {
+        [$owner, $workspace, $source, , $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $templates = app(Templates::class);
+        $original = ['webhook' => '{"title": {{json event.title}}, "ack": {{json alert.acknowledged}}}', 'telegram' => '{{#if group.count}}{{#each group.members}}{{ item.title }};{{/each}}{{else}}{{ event.title }}{{/if}} {{date event.occurred_at date UTC}}'];
+        $version = $templates->publish($owner, $workspace->id, 'Network', $original);
+        $definition['nodes'][0]['template_version_id'] = $version;
+        app(Rules::class)->publish($owner, $workspace->id, 'Template', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $family = DB::table('templates')->first();
+        $templates->publish($owner, $workspace->id, 'Network', ['webhook' => '{"changed":true}'], $family->id);
+        $base = '/workspaces/'.$workspace->id;
+        $context = ['event' => ['title' => 'BGP "down"', 'occurred_at' => '2026-12-07T10:00:00Z'], 'alert' => ['acknowledged' => false], 'group' => ['count' => 2, 'members' => [['title' => 'one'], ['title' => 'two']]]];
+        $this->actingAs($owner)->postJson($base.'/templates/preview', ['definition' => json_encode($original), 'context' => json_encode($context), 'channel' => 'webhook'])->assertOk()->assertJsonPath('data.json.title', 'BGP "down"');
+        $this->postJson($base.'/templates/preview', ['definition' => json_encode($original), 'context' => json_encode($context), 'channel' => 'telegram'])->assertOk()->assertJsonPath('data.body', 'one;two; 2026-12-07');
+        $this->assertDatabaseCount('deliveries', 0);
+        $this->event($source, 'template', '2026-12-07T10:00:00Z');
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertSame(['title' => 'BGP down', 'ack' => false], $fake->calls[0][2]['rendered']['json']);
+        $this->assertArrayNotHasKey('template', $fake->calls[0][2]);
+        $this->get($base.'/rules/'.$rule.'/history')->assertOk();
+        $this->post($base.'/rules/'.$rule.'/rollback', ['revision' => 1])->assertRedirect();
+        $this->assertDatabaseHas('rules', ['id' => $rule, 'active_revision' => 3]);
+        $this->assertDatabaseCount('rule_versions', 3);
+        $this->assertSame(2, (int) DB::table('rule_versions')->where('id', DB::table('alerts')->first()->rule_version_id)->value('revision'));
+        $other = Workspace::create(['name' => 'Other']);
+        $this->get('/workspaces/'.$other->id.'/templates')->assertForbidden();
+        $this->postJson($base.'/templates/preview', ['definition' => '{"telegram":"{{ system.exec }}"}', 'context' => '{}', 'channel' => 'telegram'])->assertUnprocessable();
+    }
+
+    public function test_runtime_condition_branch_is_durable_and_acknowledgement_aware(): void
+    {
+        [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $definition['actions'] = ['acknowledge' => ['owner']];
+        $definition['nodes'] = [
+            ['id' => 'notify', 'kind' => 'notification', 'destinations' => [$destination], 'next' => 'wait'],
+            ['id' => 'wait', 'kind' => 'delay', 'seconds' => 60, 'next' => 'check'],
+            ['id' => 'check', 'kind' => 'condition', 'expression' => ['path' => 'alert.acknowledged', 'op' => 'eq', 'value' => false], 'true' => 'escalate', 'false' => 'end'],
+            ['id' => 'escalate', 'kind' => 'notification', 'destinations' => [$destination], 'next' => 'end'],
+            ['id' => 'end', 'kind' => 'finish'],
+        ];
+        app(Rules::class)->publish($owner, $workspace->id, 'Branch', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'first', '2026-12-07T10:00:00Z');
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertDatabaseHas('deliveries', ['state' => 'blocked']);
+        $alert = DB::table('alerts')->first();
+        $this->actingAs($owner)->post('/workspaces/'.$workspace->id.'/alerts/'.$alert->id.'/actions/acknowledge')->assertRedirect();
+        $this->travel(61)->seconds();
+        $relay = app(PolicyRelay::class);
+        $this->assertSame(1, $relay->run());
+        $this->assertSame(0, $relay->run());
+        $this->assertDatabaseHas('policy_decisions', ['state' => 'false']);
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        $this->event($source, 'second', '2026-12-07T10:00:01Z', overrides: ['external_alert_id' => 'other']);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->travel(61)->seconds();
+        $this->assertSame(1, $relay->run());
+        $this->assertDatabaseHas('policy_decisions', ['state' => 'true']);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertCount(3, $fake->calls);
+    }
+
+    public function test_grouped_delivery_preserves_member_identity_and_recovery(): void
+    {
+        [$owner, $workspace, $source, , $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $definition['grouping'] = ['paths' => ['labels.dc'], 'window_seconds' => 60];
+        app(Rules::class)->publish($owner, $workspace->id, 'Group', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->travelTo(now()->setSecond(0));
+        foreach (['one', 'two', 'three'] as $name) {
+            $this->event($source, $name, '2026-12-07T10:00:00Z', overrides: ['external_alert_id' => $name, 'labels' => ['dc' => 'NL']]);
+        }
+        $this->assertDatabaseCount('alert_groups', 1);
+        $this->assertDatabaseCount('alerts', 3);
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        $this->event($source, 'recover', '2026-12-07T10:00:01Z', 'recovery', ['external_alert_id' => 'three']);
+        $this->travel(61)->seconds();
+        app(DeliveryRelay::class)->run();
+        $this->assertCount(1, $fake->calls);
+        $this->assertSame(2, $fake->calls[0][2]['group']['count']);
+        $this->assertSame(2, DB::table('deliveries')->where('state', 'accepted')->count());
+        $this->assertSame(1, DB::table('deliveries')->where('state', 'cancelled')->count());
+        $this->assertSame(1, DB::table('delivery_attempts')->distinct()->count('batch_key'));
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
     }
 
     public function test_conditional_resolution_and_expiry(): void

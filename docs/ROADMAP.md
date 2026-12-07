@@ -19,11 +19,11 @@ Gate: PASSED on 2026-12-07 in the isolated Netherlands MariaDB/Redis test enviro
 
 ## P2 — Policy and scheduler
 - [x] Implement cron, interval and one-time scheduled sources; durable scheduler, timezone/DST/missed-run rules. See [scheduler evidence](SCHEDULING.md).
-- [ ] Implement delays, grouping, silence/maintenance, repeat, escalation, acknowledgement and all resolution modes. Partial: [linear timed policy and alert actions](POLICY.md), maintenance windows, conditional resolution and expiry are implemented and tested. Grouped delivery remains open.
+- [x] Implement delays, grouping, silence/maintenance, repeat, escalation, acknowledgement and all resolution modes. See [P2 implementation and evidence](P2-STATUS.md).
 - [x] Implement failover, cancellation, priority and storm controls. See [policy controls evidence](POLICY-CONTROLS.md).
-- [ ] Implement form builder, visual builder, shared graph validator and immutable version publishing/rollback.
-- [ ] Implement template library and inline templates, channel-aware preview.
-Gate: BGP multi-step scenario works with fake clock; acknowledgement/resolve stop applicable jobs; concurrent workers and schedulers do not duplicate logical steps; advanced graph round-trip is lossless.
+- [x] Implement form builder, visual builder, shared graph validator and immutable version publishing/rollback. See [P2 implementation and evidence](P2-STATUS.md).
+- [x] Implement template library and inline templates, channel-aware preview. See [P2 implementation and evidence](P2-STATUS.md).
+Gate: PARTIALLY VERIFIED. All five implementation items are complete; fake-clock escalation, acknowledgement/recovery cancellation, duplicate queue job replay, grouped delivery and advanced graph model round-trip tests passed. Independent concurrent scheduler/worker execution remains unverified (test harness upload was blocked by the tool). Browser interaction testing and GitHub CI for the new revision are pending. P2 is not formally closed. See [P2 evidence](P2-STATUS.md).
 
 ## P3 — Communications and contacts
 - [ ] Add SMS, phone call, Bale and push drivers; explicit capability declarations and configuration/health/test UI.

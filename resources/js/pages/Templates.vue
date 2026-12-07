@@ -1,0 +1,16 @@
+<script setup lang="ts">
+import {ref} from 'vue';
+import Shell from '../components/Shell.vue';
+interface Version{id:string;template_id:string;revision:number;definition:string;name:string}
+const props=defineProps<{workspace:string;csrf:string;versions:{data:Version[];prev_page_url:string|null;next_page_url:string|null}}>();
+const name=ref('Network alert'),family=ref(''),channel=ref('telegram'),result=ref(''),busy=ref(false);
+const definition=ref(JSON.stringify({telegram:'[{{ event.severity }}] {{ event.title }}',email:{subject:'{{ event.title }}',body:'{{ event.message }}'},webhook:'{"title": {{json event.title}}, "severity": {{json event.severity}}}'},null,2));
+const context=ref(JSON.stringify({event:{title:'BGP down',severity:'critical',message:'Peer offline',occurred_at:'2026-12-07T10:00:00Z'},alert:{id:'fixture',state:'active'},delivery:{id:'fixture'}},null,2));
+function edit(v:Version){name.value=v.name;family.value=v.template_id;definition.value=JSON.stringify(JSON.parse(v.definition),null,2);}
+async function preview(){busy.value=true;result.value='';try{const response=await fetch('/workspaces/'+props.workspace+'/templates/preview',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':props.csrf},body:JSON.stringify({definition:definition.value,context:context.value,channel:channel.value})});const data=await response.json();result.value=JSON.stringify(response.ok?data.data:(data.errors||data.message),null,2);}catch{result.value='Preview failed.';}finally{busy.value=false;}}
+</script>
+<template><Shell signed-in><p><a :href="'/workspaces/'+workspace+'/alerts'">Back to alerts</a></p><h1>Template library</h1><p>Publish immutable revisions; use a revision ID or inline definition on a notification node. Preview is local rendering only.</p>
+<section><form method="post" :action="'/workspaces/'+workspace+'/templates'"><input type="hidden" name="_token" :value="csrf"><label>Name <input name="name" v-model="name" required maxlength="100"></label><label>Family ID (blank for new template) <input name="template_id" v-model="family"></label><label>Channel definitions <textarea name="definition" v-model="definition" rows="12" required maxlength="65536"></textarea></label><button>Publish revision</button></form>
+<label>Preview context <textarea v-model="context" rows="9"></textarea></label><label>Channel <select v-model="channel"><option>telegram</option><option>email</option><option>webhook</option></select></label><button type="button" :disabled="busy" @click="preview">Preview</button><pre v-if="result">{{result}}</pre></section>
+<section><h2>Versions</h2><table><thead><tr><th>Name</th><th>Revision ID</th><th>Actions</th></tr></thead><tbody><tr v-for="v in versions.data" :key="v.id"><td>{{v.name}} v{{v.revision}}</td><td><code>{{v.id}}</code></td><td><button type="button" @click="edit(v)">Load definition</button></td></tr></tbody></table><nav class="pagination"><a v-if="versions.prev_page_url" :href="versions.prev_page_url">Previous</a><a v-if="versions.next_page_url" :href="versions.next_page_url">Next</a></nav></section></Shell></template>
+<style scoped>textarea{display:block;width:100%;font:13px monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>

@@ -1,5 +1,7 @@
 # P2 linear timed policy and alert actions
 
+Historical increment. The later [P2 implementation and evidence](P2-STATUS.md) supersedes limitations documented below (including branching, grouping, templates and recovery).
+
 This increment adds a bounded, single-path graph to the existing rule contract without changing the existing P1 JSON format. It is not the complete P2 graph engine. Existing published revisions and already queued deliveries remain compatible.
 
 ## Graph and timing

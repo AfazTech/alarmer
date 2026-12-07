@@ -9,6 +9,7 @@ use App\Modules\Identity\Presentation\SessionController;
 use App\Modules\Identity\Presentation\WorkspaceController;
 use App\Modules\Ingestion\Presentation\SourceController;
 use App\Modules\Scheduling\Presentation\ScheduleController;
+use App\Modules\Templates\Presentation\TemplateController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/ready', ReadinessController::class)->middleware('throttle:30,1');
@@ -34,6 +35,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/workspaces/{workspace}/adapters/preview', [AdapterController::class, 'preview'])->name('adapters.preview')->middleware('throttle:30,1');
     Route::get('/workspaces/{workspace}/adapters/{version}/export', [AdapterController::class, 'export'])->name('adapters.export');
     Route::post('/workspaces/{workspace}/sources/{source}/adapter', [AdapterController::class, 'bind'])->name('sources.adapter');
+    Route::get('/workspaces/{workspace}/templates', [TemplateController::class, 'index'])->name('templates.index');
+    Route::post('/workspaces/{workspace}/templates', [TemplateController::class, 'publish'])->middleware('throttle:30,1');
+    Route::post('/workspaces/{workspace}/templates/preview', [TemplateController::class, 'preview'])->middleware('throttle:30,1');
     Route::get('/workspaces/{workspace}/maintenance', [MaintenanceController::class, 'index'])->name('maintenance.index');
     Route::post('/workspaces/{workspace}/maintenance', [MaintenanceController::class, 'store'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/maintenance/{window}/toggle', [MaintenanceController::class, 'toggle']);
@@ -42,6 +46,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/workspaces/{workspace}/alerts/{alert}/resolve', [AlertController::class, 'resolve'])->name('alerts.resolve');
     Route::post('/workspaces/{workspace}/alerts/{alert}/actions/{action}', [AlertController::class, 'action'])->whereIn('action', ['acknowledge', 'silence', 'unsilence'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/rules', [AlertController::class, 'publish'])->middleware('throttle:30,1');
+    Route::get('/workspaces/{workspace}/rules/{rule}/history', [AlertController::class, 'ruleHistory'])->name('rules.history');
+    Route::post('/workspaces/{workspace}/rules/{rule}/rollback', [AlertController::class, 'rollback'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/rules/{rule}/toggle', [AlertController::class, 'toggleRule']);
     Route::post('/workspaces/{workspace}/destinations', [AlertController::class, 'destination'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/destinations/{destination}/toggle', [AlertController::class, 'toggleDestination']);
