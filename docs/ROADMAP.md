@@ -1,0 +1,63 @@
+# Development roadmap
+
+All items start incomplete. Do not mark a checkbox until the feature works and its acceptance evidence is recorded. Phases may be split into small vertical slices, but dependencies and quality gates must be respected. The repository currently contains documentation only; there are no implementation or test results yet.
+
+## P0 — Foundation
+- [ ] Bootstrap supported Laravel/PHP stack, lock dependencies, configure environment and Compose (database, Redis, web, worker, scheduler).
+- [ ] Create modular conventions, shared contracts, CI, formatter/static analysis, test suite and ADR log.
+- [ ] Implement owner setup, authentication, workspace membership, RBAC, scoped API tokens; registration disabled by default.
+- [ ] Establish app shell, health endpoints, secret handling, audit baseline and migrations.
+Gate: clean install documented; automated tests prove cross-workspace authorization; CI runs build/tests; no real credentials.
+
+## P1 — Reliable vertical slice
+- [ ] Implement native API and webhook source, authenticated durable ingress, canonical contract and transactional outbox.
+- [ ] Implement versioned adapters, built-in initial mapping and custom mapping with preview.
+- [ ] Implement alert lifecycle, deduplication, correlation identity and timeline.
+- [ ] Implement basic versioned rules (typed conditions, routing), provider/destination contracts and Telegram/email/webhook initial drivers.
+- [ ] Implement queue workers, durable attempts, retry/backoff, failure tracking, idempotency, rate limits and basic UI/API.
+Gate: submit an authenticated event, match rule, deliver via fake/test provider, view trace, deduplicate a retry, resolve via matching recovery. Worker restart and duplicate publish tests pass.
+
+## P2 — Policy and scheduler
+- [ ] Implement cron, interval and one-time scheduled sources; durable scheduler, timezone/DST/missed-run rules.
+- [ ] Implement delays, grouping, silence/maintenance, repeat, escalation, acknowledgement and all resolution modes.
+- [ ] Implement failover, cancellation, priority and storm controls.
+- [ ] Implement form builder, visual builder, shared graph validator and immutable version publishing/rollback.
+- [ ] Implement template library and inline templates, channel-aware preview.
+Gate: BGP multi-step scenario works with fake clock; acknowledgement/resolve stop applicable jobs; concurrent workers and schedulers do not duplicate logical steps; advanced graph round-trip is lossless.
+
+## P3 — Communications and contacts
+- [ ] Add SMS, phone call, Bale and push drivers; explicit capability declarations and configuration/health/test UI.
+- [ ] Add supported inbound email, Telegram, Bale and SMS integrations, plus manual source UI.
+- [ ] Implement contacts, verified endpoints, groups, on-call rotations, overrides and calendars.
+- [ ] Implement secure interactive actions and supported delivery receipts.
+- [ ] Complete provider-instance management, rate limits and isolated worker workloads.
+Gate: all seven outbound channel contracts tested with fakes; actual provider live tests only when credentials and explicit authorization are available; callback replay and permission tests pass.
+
+## P4 — Developer experience and operations
+- [ ] Complete scoped developer API and OpenAPI documentation/examples, pagination and consistent errors.
+- [ ] Implement simulator dry run, authorized live test and historical sandbox replay with traces.
+- [ ] Complete reporting, alert/delivery history, retention, audit, exports and dashboard.
+- [ ] Document deployment, backup/restore, upgrades, worker scaling, metrics, dead-man monitoring and incident procedures.
+- [ ] Run load, crash/recovery, security and isolation tests; document actual capacity limits.
+Gate: self-hosted release supports complete end-to-end flows and reproducible deployment; dry run never sends notifications or spends credit.
+
+## P5 — Optional public SaaS
+- [ ] Implement gated registration and workspace onboarding, tenant quotas, abuse prevention and admin controls.
+- [ ] Implement personal/managed provider selection and versioned tariffs, append-only ledger, credit reservation/settlement/reconciliation and usage reports.
+- [ ] Implement chosen payment provider, wallet top-ups, optional plans/subscriptions and signed payment callbacks.
+- [ ] Implement billing/security/privacy gates, deletion/retention policies and support/admin auditing.
+Gate: adversarial cross-workspace tests; concurrent reservations cannot overspend; duplicates/unknown delivery outcomes cannot silently double charge; payment reconciliation verified. Public access remains disabled until owner approval.
+
+## Evidence template
+
+For each completed task record: phase/task ID, commit or PR, acceptance scenarios, exact test/lint/build commands and outcomes, migrations/config changes, operational notes, known limitations. Use separate ADRs for material architecture decisions. Keep unchecked any work blocked by credentials, infrastructure or missing tests; document precisely what is blocked. Do not deploy to production solely because a roadmap box is checked.
+
+## Initial ADR topics
+
+- Framework/runtime versions and supported deployment target.
+- Database/queue/outbox semantics and recovery guarantees.
+- Workspace isolation and authorization model.
+- Rule graph format, versioning and lossless UI conversion.
+- Scheduler occurrence identity and DST policies.
+- Provider capabilities, uncertain delivery and charging semantics.
+- SaaS launch gates and payment/tariff choices when P5 begins.
