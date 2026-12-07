@@ -1,0 +1,82 @@
+name: Foundation CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: alarmer_test
+          MARIADB_USER: alarmer_test
+          MARIADB_PASSWORD: ci-test-only
+          MARIADB_ROOT_PASSWORD: ci-root-only
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=20
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd="redis-cli ping" --health-interval=5s --health-timeout=3s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, pdo_sqlite, pdo_mysql, redis, pcntl, posix
+          tools: composer:v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: test -f composer.lock && test -f package-lock.json
+      - run: composer validate
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer audit
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run typecheck
+      - run: npm run build
+      - run: find app bootstrap routes public tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: composer test
+      - run: composer lint
+      - run: composer analyse
+      - run: vendor/bin/phpunit -c phpunit.mariadb.xml
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USERNAME: alarmer_test
+          DB_PASSWORD: ci-test-only
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: 6379
+      - name: Validate Compose and build image
+        run: |
+          cp .env.example .env
+          sed -i 's|^APP_KEY=.*|APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=|;s|^DB_PASSWORD=.*|DB_PASSWORD=ci-test-only|' .env
+          docker compose config --quiet
+          if ! docker build --progress=plain -t alarmer:local . > /tmp/alarmer-docker-build.log 2>&1; then
+            tail -80 /tmp/alarmer-docker-build.log
+            echo "::error title=Docker build failed::$(tail -12 /tmp/alarmer-docker-build.log | tr '\n' ' ' | cut -c1-1600)"
+            exit 1
+          fi
+      - name: Compose smoke test
+        run: |
+          docker compose up -d --wait db redis
+          docker compose run --rm --no-deps web php artisan migrate --force
+          docker compose up -d --no-build
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/up && curl -fsS http://127.0.0.1:8000/ready && docker compose exec -T worker php artisan horizon:status; then
+              docker compose exec -T scheduler php artisan schedule:list
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs --tail=80 web worker scheduler
+          exit 1
+      - name: Tear down disposable stack
+        if: always()
+        run: docker compose down -v || true

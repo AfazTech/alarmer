@@ -1,0 +1,50 @@
+<?php
+
+use App\Models\User;
+use App\Modules\Identity\Application\InitializeOwner;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schedule;
+
+Artisan::command('alarmer:install', function (): int {
+    $name = $this->ask('Owner name');
+    $email = $this->ask('Owner email');
+    $workspace = $this->ask('Workspace name', 'Personal');
+    $password = $this->secret('Password (minimum 12 characters)');
+    if (! is_string($password) || $password !== $this->secret('Confirm password')) {
+        $this->error('Passwords do not match.');
+
+        return 1;
+    }
+    app(InitializeOwner::class)->execute((string) $name, (string) $email, $password, (string) $workspace);
+    $this->info('Owner and workspace created.');
+
+    return 0;
+})->purpose('Initialize the first owner via a trusted local console');
+
+Artisan::command('alarmer:user:create', function (): int {
+    if (! DB::table('installation_state')->where('id', 1)->whereNotNull('initialized_at')->exists()) {
+        $this->error('Initialize the owner first.');
+
+        return 1;
+    }
+
+    $data = ['name' => $this->ask('Name'), 'email' => strtolower((string) $this->ask('Email')), 'password' => $this->secret('Password (minimum 12 characters)')];
+    if (! is_string($data['password']) || $data['password'] !== $this->secret('Confirm password')) {
+        $this->error('Passwords do not match.');
+
+        return 1;
+    }
+    validator($data, ['name' => 'required|string|max:100', 'email' => 'required|email|max:254|unique:users,email', 'password' => 'required|string|min:12|max:72'])->validate();
+    if (strlen($data['password']) > 72) {
+        $this->error('Password must not exceed 72 bytes.');
+
+        return 1;
+    }
+    User::create($data);
+    $this->info('User created. Assign workspace membership as owner.');
+
+    return 0;
+})->purpose('Provision an account from the trusted local console');
+
+Schedule::command('horizon:snapshot')->everyFiveMinutes();

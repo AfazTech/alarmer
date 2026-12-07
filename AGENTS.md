@@ -13,7 +13,7 @@ Build a Laravel-based alert management and notification platform, initially self
 3. Implement a complete vertical slice: backend, persistence, authorization, validation, API, UI where required, queue behavior, tests, docs and relevant operational config. No placeholder buttons, fake data in production, TODO-only features or success responses before durable acceptance.
 4. Run relevant tests, formatter, static analysis and frontend build as available. Add regression tests for fixes. Report actual commands/results and blocked checks. Never claim tests, deployment or verification that did not occur.
 5. Review the diff for tenant leaks, concurrency, retries, secrets and compatibility. Update roadmap checkboxes only when acceptance criteria have real evidence. Document remaining work and operational changes.
-6. Keep commits focused and understandable. Do not overwrite unrelated work, force-push, rewrite history, deploy or alter production data unless explicitly authorized. Follow the user's target branch; for substantial changes prefer a feature branch unless instructed otherwise.
+6. Keep commits focused and understandable. Do not overwrite unrelated work, force-push, rewrite history, deploy or alter production data unless explicitly authorized. Commit and push directly to `main` for all development tasks. Do not create branches or pull requests unless the user explicitly requests them. Preserve existing history and never force-push.
 
 ## Architecture rules
 
