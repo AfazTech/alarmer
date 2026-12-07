@@ -3,7 +3,7 @@
   "type": "project",
   "description": "Modular alert management",
   "require": {
-    "php": "^8.4",
+    "php": "^8.3",
     "laravel/framework": "^13.0"
   },
   "require-dev": {
@@ -27,7 +27,7 @@
       "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
       "@php artisan package:discover --ansi"
     ],
-    "test": "@php artisan test",
+    "test": "phpunit",
     "lint": "pint --test"
   },
   "config": {

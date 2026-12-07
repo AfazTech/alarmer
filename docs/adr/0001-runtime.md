@@ -1,5 +1,5 @@
 # ADR 0001: Initial runtime
 
-Status: proposed implementation, pending CI verification.
+Status: accepted for initial foundation.
 
-Use Laravel 13 and PHP 8.4, PostgreSQL and Redis for the planned runtime. Laravel 13 supports PHP 8.3–8.5 (https://laravel.com/php/docs/13.x/releases). PHP 8.4 is the selected baseline. Use PHPUnit 12 and Pint for initial checks. Vue/Inertia/Horizon will be integrated when dependencies can be resolved and their compatibility verified. Composer lockfile must be generated and committed before the foundation gate is complete.
+Laravel 13 supports PHP 8.3–8.5; PHP 8.3 is the minimum baseline so the existing development server can run tests without changing system PHP. PHP 8.4 remains compatible. See https://laravel.com/docs/13.x/releases and https://phpunit.de/announcements/phpunit-12.html. PostgreSQL and Redis remain planned runtime services. PHPUnit 12 and Pint are used for checks. Test script invokes PHPUnit directly. Vue/Inertia/Horizon are pending.
