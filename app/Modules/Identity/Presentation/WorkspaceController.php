@@ -11,22 +11,23 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 final class WorkspaceController
 {
     public function __construct(private WorkspaceAccess $access, private ApiKeys $keys) {}
 
-    public function index(Request $request): View
+    public function index(Request $request): InertiaResponse
     {
         $spaces = DB::table('workspaces')->join('memberships', 'memberships.workspace_id', '=', 'workspaces.id')
             ->where('memberships.user_id', $request->user()->id)
             ->select('workspaces.id', 'workspaces.name', 'memberships.role')->orderBy('workspaces.name')->paginate(25);
 
-        return view('workspaces.index', compact('spaces'));
+        return Inertia::render('Workspaces', compact('spaces'));
     }
 
-    public function show(Request $request, string $workspace): View
+    public function show(Request $request, string $workspace): InertiaResponse
     {
         $role = $this->access->role($request->user(), $workspace);
         abort_unless($role, 403);
@@ -35,7 +36,7 @@ final class WorkspaceController
         $keys = $manage ? DB::table('api_keys')->where('workspace_id', $workspace)->select('id', 'name', 'expires_at', 'revoked_at')->orderByDesc('created_at')->paginate(25, pageName: 'keys') : [];
         $audit = $manage ? DB::table('audit_logs')->where('workspace_id', $workspace)->select('action', 'created_at')->orderByDesc('created_at')->paginate(25, pageName: 'audit') : [];
 
-        return view('workspaces.show', compact('space', 'role', 'manage', 'keys', 'audit'));
+        return Inertia::render('Workspace', ['space' => $space, 'role' => $role->value, 'manage' => $manage, 'keys' => $keys, 'audit' => $audit]);
     }
 
     public function issue(Request $request, string $workspace): Response

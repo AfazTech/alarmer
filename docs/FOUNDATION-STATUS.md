@@ -1,3 +1,3 @@
-# Foundation increment 2
+# Foundation increment 3
 
-Added source implementation for one-time CLI owner setup, session authentication, workspace views, owner/admin scoped API key issuance and revocation, bearer-protected workspace read API, audit baseline and failed-job migration. Fixed the MariaDB default port to 3306. Initial Blade UI is functional source, not the final Vue/Inertia stack. Tests are added but this increment is not yet verified. See roadmap for remaining P0 gates. No production deployment.
+Identity and scoped API key increment passed 5 PHPUnit tests / 31 assertions on SQLite and Pint (22 files) on the isolated development server. Added Horizon, Inertia/Vue/TypeScript source, Vite and Larastan configuration; this new increment awaits test/build verification. MariaDB/Redis integration, reproducible containers and lockfile commits remain pending. No production deployment.
