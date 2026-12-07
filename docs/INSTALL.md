@@ -15,3 +15,7 @@ Horizon is managed via CLI for now; its system-wide dashboard is denied by defau
 ## P1 alert delivery
 
 See [P1 usage and verification](P1-STATUS.md). The scheduler relays ingress and delivery jobs every ten seconds; Horizon runs separate ingestion and delivery supervisors. Optional email requires installation-managed MAIL_MAILER=smtp, MAIL_SCHEME=smtps, MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD and MAIL_FROM_ADDRESS. Do not expose these values to workspace users. The default log mailer is treated as disabled by the email driver.
+
+## P2 scheduled sources
+
+Run migrations before starting the scheduler on this revision. The existing scheduler service invokes alarmer:schedules:relay every ten seconds. See [scheduled sources](SCHEDULING.md) for UI, missed-run and DST semantics. No additional services or dependencies need installation.

@@ -4,6 +4,7 @@ use App\Models\User;
 use App\Modules\Delivery\Application\DeliveryRelay;
 use App\Modules\Identity\Application\InitializeOwner;
 use App\Modules\Ingestion\Application\OutboxRelay;
+use App\Modules\Scheduling\Application\ScheduleRelay;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
@@ -64,3 +65,10 @@ Artisan::command('alarmer:delivery:relay', function (): int {
     return 0;
 });
 Schedule::command('alarmer:delivery:relay')->everyTenSeconds();
+
+Artisan::command('alarmer:schedules:relay', function (): int {
+    $this->info('Emitted '.app(ScheduleRelay::class)->run().' scheduled events.');
+
+    return 0;
+});
+Schedule::command('alarmer:schedules:relay')->everyTenSeconds();

@@ -1,6 +1,6 @@
 # P1 — Reliable vertical slice
 
-Status: complete against the P1 roadmap acceptance gate in the isolated Netherlands development environment. The GitHub CI result for the resulting main commit is not yet verified. No production deployment.
+Status: complete against the P1 roadmap acceptance gate in the isolated Netherlands development environment. GitHub [CI run 47890156099](https://github.com/AfazTech/alarmer/actions/runs/47890156099) passed on commit 8b3be9a. No production deployment.
 
 ## End-to-end use
 
@@ -27,4 +27,4 @@ Base: main d155253; all source files tested in an isolated unprivileged checkout
 - vendor/bin/phpunit -c phpunit.mariadb.xml: 24 tests / 265 assertions, no skips. Verified authenticated ingress, mapped inputs, rule conditions, version pinning, correlation/deduplication, recovery including stale and recovery-before-firing, retry/backoff/exhaustion, destination rate limiting, pending cancellation, unknown sending lease, lost Redis job replay, repeated queue:work invocations with a duplicate job, API scope and cross-tenant authorization, event and alert traces. Channel tests use fake JSON transport and SMTP mailer; no live sends.
 - composer lint: 77 files passed; composer analyse: no errors.
 - npm run typecheck and npm run build: passed.
-- GitHub CI for the new commit and actual external provider delivery remain unverified. No new dependencies introduced. Full process-kill/load tests remain later work.
+- GitHub CI passed; actual external provider delivery remains unverified. No new dependencies introduced. Full process-kill/load tests remain later work.

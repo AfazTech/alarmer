@@ -34,6 +34,7 @@ final class Sources
             $this->lockManager($actor, $workspace);
             $source = DB::table('sources')->where('workspace_id', $workspace)->where('id', $id)->lockForUpdate()->first();
             abort_unless($source, 404);
+            abort_if($source->transport === 'schedule', 422, 'Internal sources are managed by the scheduler.');
             $token = 'als_'.bin2hex(random_bytes(32));
             DB::table('sources')->where('workspace_id', $workspace)->where('id', $id)->update(['token_hash' => hash('sha256', $token), 'updated_at' => now()]);
             $this->audit->record($workspace, $actor->id, 'source.rotated', ['source_id' => $id]);
@@ -48,6 +49,7 @@ final class Sources
             $this->lockManager($actor, $workspace);
             $source = DB::table('sources')->where('workspace_id', $workspace)->where('id', $id)->lockForUpdate()->first();
             abort_unless($source, 404);
+            abort_if($source->transport === 'schedule', 422, 'Internal sources are managed by the scheduler.');
             DB::table('sources')->where('workspace_id', $workspace)->where('id', $id)->update(['enabled' => ! $source->enabled, 'updated_at' => now()]);
             $this->audit->record($workspace, $actor->id, 'source.toggled', ['source_id' => $id, 'enabled' => ! $source->enabled]);
         }, 3);

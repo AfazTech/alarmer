@@ -6,6 +6,7 @@ use App\Modules\Delivery\DeliveryServiceProvider;
 use App\Modules\Identity\IdentityServiceProvider;
 use App\Modules\Ingestion\IngestionServiceProvider;
 use App\Modules\Rules\RulesServiceProvider;
+use App\Modules\Scheduling\SchedulingServiceProvider;
 use App\Providers\AppServiceProvider;
 
 return [
@@ -16,4 +17,5 @@ return [
     DeliveryServiceProvider::class,
     RulesServiceProvider::class,
     AlertsServiceProvider::class,
+    SchedulingServiceProvider::class,
 ];

@@ -15,10 +15,10 @@ Gate: PASSED on 2026-12-07 ([CI run 47775839128](https://github.com/AfazTech/ala
 - [x] Implement alert lifecycle, deduplication, correlation identity and timeline. See [P1 evidence](P1-STATUS.md).
 - [x] Implement basic versioned rules (typed conditions, routing), provider/destination contracts and Telegram/email/webhook initial drivers. See [P1 evidence](P1-STATUS.md).
 - [x] Implement queue workers, durable attempts, retry/backoff, failure tracking, idempotency, rate limits and basic UI/API. See [P1 evidence](P1-STATUS.md).
-Gate: PASSED on 2026-12-07 in the isolated Netherlands MariaDB/Redis test environment, including authenticated event, typed rule matching, fake delivery, trace, deduplication, matching recovery, lost Redis job replay and duplicate delivery with repeated worker invocations. See [P1 evidence](P1-STATUS.md). GitHub CI for this revision has not yet been verified.
+Gate: PASSED on 2026-12-07 in the isolated Netherlands MariaDB/Redis test environment, including authenticated event, typed rule matching, fake delivery, trace, deduplication, matching recovery, lost Redis job replay and duplicate delivery with repeated worker invocations. See [P1 evidence](P1-STATUS.md). GitHub [CI run 47890156099](https://github.com/AfazTech/alarmer/actions/runs/47890156099) passed on P1 commit 8b3be9a.
 
 ## P2 — Policy and scheduler
-- [ ] Implement cron, interval and one-time scheduled sources; durable scheduler, timezone/DST/missed-run rules.
+- [x] Implement cron, interval and one-time scheduled sources; durable scheduler, timezone/DST/missed-run rules. See [scheduler evidence](SCHEDULING.md).
 - [ ] Implement delays, grouping, silence/maintenance, repeat, escalation, acknowledgement and all resolution modes.
 - [ ] Implement failover, cancellation, priority and storm controls.
 - [ ] Implement form builder, visual builder, shared graph validator and immutable version publishing/rollback.
