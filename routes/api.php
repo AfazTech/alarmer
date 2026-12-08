@@ -5,6 +5,7 @@ use App\Modules\Delivery\Presentation\ReceiptController;
 use App\Modules\Developer\Presentation\DeveloperController;
 use App\Modules\Identity\Presentation\WorkspaceController;
 use App\Modules\Ingestion\Presentation\IngressController;
+use App\Modules\Reporting\Presentation\ReportController;
 use App\Modules\Simulator\Presentation\SimulatorController;
 use Illuminate\Support\Facades\Route;
 
@@ -16,6 +17,8 @@ Route::post('/v1/telegram-updates/{source}', [IngressController::class, 'telegra
 Route::post('/v1/inbound/{channel}/{source}', [IngressController::class, 'inbound'])->whereIn('channel', ['email', 'telegram', 'bale', 'sms'])->middleware('throttle:120,1');
 Route::post('/v1/webhooks/{source}', [IngressController::class, 'webhook'])->middleware('throttle:120,1');
 
+Route::get('/v1/workspaces/{workspace}/reports', [ReportController::class, 'api'])->middleware('throttle:10,1');
+Route::get('/v1/workspaces/{workspace}/reports/{dataset}', [ReportController::class, 'history'])->whereIn('dataset', ['alerts', 'deliveries', 'attempts', 'audit'])->middleware('throttle:30,1');
 Route::post('/v1/workspaces/{workspace}/simulator', [SimulatorController::class, 'api'])->middleware('throttle:10,1');
 Route::get('/v1/workspaces/{workspace}/alerts', [AlertController::class, 'apiIndex'])->middleware('throttle:60,1');
 Route::get('/v1/workspaces/{workspace}/alerts/{alert}', [AlertController::class, 'apiShow'])->middleware('throttle:60,1');

@@ -29,3 +29,5 @@ P3 communications are in progress. The initial [outbound channel drivers and gat
 P4 developer API is in progress. See [scopes and examples](docs/DEVELOPER-API.md) and [initial OpenAPI contract](docs/openapi.json).
 
 [Rule simulator](docs/SIMULATOR.md) previews published rule revisions using canonical JSON, source payloads or stored receipts, without sending or writing alert state.
+
+[Reports and retention](docs/REPORTING.md) and [operational runbook](docs/OPERATIONS.md) add workspace analytics, CSV/history, raw retention, scheduler heartbeat and local metrics.

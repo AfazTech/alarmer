@@ -6,6 +6,7 @@ use App\Modules\Contacts\ContactsServiceProvider;
 use App\Modules\Delivery\DeliveryServiceProvider;
 use App\Modules\Identity\IdentityServiceProvider;
 use App\Modules\Ingestion\IngestionServiceProvider;
+use App\Modules\Reporting\ReportingServiceProvider;
 use App\Modules\Rules\RulesServiceProvider;
 use App\Modules\Scheduling\SchedulingServiceProvider;
 use App\Modules\Templates\TemplatesServiceProvider;
@@ -22,4 +23,5 @@ return [
     AlertsServiceProvider::class,
     SchedulingServiceProvider::class,
     TemplatesServiceProvider::class,
+    ReportingServiceProvider::class,
 ];

@@ -10,7 +10,7 @@ use Illuminate\Support\Str;
 
 final class ApiKeys
 {
-    public const SCOPES = ['workspace:read', 'alerts:read', 'alerts:write', 'sources:read', 'sources:write', 'events:read', 'events:write', 'rules:read', 'rules:write', 'configuration:read', 'simulator:run'];
+    public const SCOPES = ['workspace:read', 'alerts:read', 'alerts:write', 'sources:read', 'sources:write', 'events:read', 'events:write', 'rules:read', 'rules:write', 'configuration:read', 'simulator:run', 'reports:read'];
 
     public static function scopeRules(): array
     {

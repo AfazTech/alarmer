@@ -15,11 +15,14 @@ use App\Modules\Identity\Presentation\SessionController;
 use App\Modules\Identity\Presentation\WorkspaceController;
 use App\Modules\Ingestion\Presentation\ManualController;
 use App\Modules\Ingestion\Presentation\SourceController;
+use App\Modules\Operations\Presentation\DeadmanController;
+use App\Modules\Reporting\Presentation\ReportController;
 use App\Modules\Scheduling\Presentation\ScheduleController;
 use App\Modules\Simulator\Presentation\SimulatorController;
 use App\Modules\Templates\Presentation\TemplateController;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/deadman', DeadmanController::class)->middleware('throttle:30,1');
 Route::get('/ready', ReadinessController::class)->middleware('throttle:30,1');
 Route::get('/', fn () => view('welcome'));
 Route::middleware('guest')->group(function (): void {
@@ -30,6 +33,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [SessionController::class, 'destroy'])->name('logout');
     Route::get('/workspaces', [WorkspaceController::class, 'index'])->name('workspaces.index');
     Route::get('/workspaces/{workspace}', [WorkspaceController::class, 'show'])->name('workspaces.show');
+    Route::get('/workspaces/{workspace}/reports', [ReportController::class, 'index'])->name('reports.index');
+    Route::get('/workspaces/{workspace}/reports/export/{dataset}', [ReportController::class, 'export'])->whereIn('dataset', ['alerts', 'deliveries', 'attempts', 'audit'])->middleware('throttle:10,1');
+    Route::post('/workspaces/{workspace}/retention', [ReportController::class, 'configure'])->middleware('throttle:10,1');
     Route::get('/workspaces/{workspace}/simulator', [SimulatorController::class, 'index'])->name('simulator.index');
     Route::post('/workspaces/{workspace}/simulator', [SimulatorController::class, 'run'])->middleware('throttle:10,1');
     Route::get('/workspaces/{workspace}/schedules', [ScheduleController::class, 'index'])->name('schedules.index');

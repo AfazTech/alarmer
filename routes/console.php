@@ -6,6 +6,8 @@ use App\Modules\Delivery\Application\DeliveryRelay;
 use App\Modules\Delivery\Application\DestinationProbes;
 use App\Modules\Identity\Application\InitializeOwner;
 use App\Modules\Ingestion\Application\OutboxRelay;
+use App\Modules\Operations\Application\Health;
+use App\Modules\Reporting\Application\Retention;
 use App\Modules\Rules\Application\PolicyRelay;
 use App\Modules\Scheduling\Application\ScheduleRelay;
 use Illuminate\Support\Facades\Artisan;
@@ -58,12 +60,16 @@ Schedule::command('horizon:snapshot')->everyFiveMinutes();
 Artisan::command('alarmer:outbox:relay', function (): int {
     $this->info('Dispatched '.app(OutboxRelay::class)->run().' ingress jobs.');
 
+    Health::record('ingress');
+
     return 0;
 });
 Schedule::command('alarmer:outbox:relay')->everyTenSeconds();
 
 Artisan::command('alarmer:delivery:relay', function (): int {
     $this->info('Dispatched '.app(DeliveryRelay::class)->run().' delivery jobs.');
+
+    Health::record('delivery');
 
     return 0;
 });
@@ -72,14 +78,34 @@ Schedule::command('alarmer:delivery:relay')->everyTenSeconds();
 Artisan::command('alarmer:schedules:relay', function (): int {
     $this->info('Emitted '.app(ScheduleRelay::class)->run().' scheduled events.');
 
+    Health::record('schedules');
+
     return 0;
 });
 Schedule::command('alarmer:schedules:relay')->everyTenSeconds();
 
-Schedule::call(fn () => app(ExpireAlerts::class)->run())->name('alarmer:expire-alerts')->everyTenSeconds();
+Schedule::call(function (): void {
+    app(ExpireAlerts::class)->run();
+    Health::record('expiry');
+})->name('alarmer:expire-alerts')->everyTenSeconds();
 
-Schedule::call(fn () => app(PolicyRelay::class)->run())->name('alarmer:policy-relay')->everyTenSeconds();
+Schedule::call(function (): void {
+    app(PolicyRelay::class)->run();
+    Health::record('policy');
+})->name('alarmer:policy-relay')->everyTenSeconds();
 
 Schedule::call(fn () => DB::table('used_action_links')->where('expires_at', '<', now())->delete())->name('alarmer:prune-action-links')->daily();
 
-Schedule::call(fn () => app(DestinationProbes::class)->relay())->name('alarmer:probe-relay')->everyTenSeconds();
+Schedule::call(function (): void {
+    app(DestinationProbes::class)->relay();
+    Health::record('probes');
+})->name('alarmer:probe-relay')->everyTenSeconds();
+
+Schedule::call(fn () => app(Retention::class)->run())->name('alarmer:raw-retention')->hourly()->withoutOverlapping();
+
+Artisan::command('alarmer:health', function (): int {
+    $data = app(Health::class)->metrics();
+    $this->line(json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
+
+    return $data['healthy'] ? 0 : 1;
+})->purpose('Local operator metrics and scheduler heartbeat status');

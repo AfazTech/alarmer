@@ -23,6 +23,8 @@ use App\Modules\Identity\Application\InitializeOwner;
 use App\Modules\Identity\Infrastructure\Workspace;
 use App\Modules\Ingestion\Application\OutboxRelay;
 use App\Modules\Ingestion\Application\Sources;
+use App\Modules\Operations\Application\Health;
+use App\Modules\Reporting\Application\Retention;
 use App\Modules\Rules\Application\PolicyRelay;
 use App\Modules\Rules\Application\Rules;
 use App\Modules\Templates\Application\Templates;
@@ -31,6 +33,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -85,6 +88,87 @@ class PipelineTest extends TestCase
         $this->app->instance(Provider::class, $provider);
 
         return $provider;
+    }
+
+    public function test_deadman_authentication_and_real_redis_heartbeats(): void
+    {
+        if (env('ALARMER_INFRA_TEST') !== '1' && env('ALARMER_INFRA_TEST') !== 1) {
+            $this->markTestSkipped('Requires disposable MariaDB/Redis infrastructure.');
+        }
+        $token = str_repeat('d', 40);
+        config(['alarmer.deadman_token' => $token]);
+        $health = app(Health::class);
+        $redis = Redis::connection();
+        foreach ($health::TASKS as $task) {
+            $redis->del('alarmer:heartbeat:'.$task);
+        }
+        try {
+            $this->getJson('/deadman')->assertNotFound();
+            $this->withToken($token)->getJson('/deadman')->assertStatus(503)->assertJsonPath('status', 'stale');
+            foreach ($health::TASKS as $task) {
+                $health::record($task);
+            }
+            $this->getJson('/deadman')->assertOk()->assertExactJson(['status' => 'healthy']);
+            $this->assertTrue($health->metrics()['healthy']);
+            $redis->setex('alarmer:heartbeat:policy', 600, (string) now()->subSeconds(91)->getTimestamp());
+            $this->getJson('/deadman')->assertStatus(503);
+            $this->assertFalse($health->metrics()['tasks']['policy']['healthy']);
+            config(['alarmer.deadman_token' => null]);
+            $this->getJson('/deadman')->assertNotFound();
+        } finally {
+            foreach ($health::TASKS as $task) {
+                $redis->del('alarmer:heartbeat:'.$task);
+            }
+        }
+    }
+
+    public function test_reporting_cursor_metrics_csv_and_raw_retention(): void
+    {
+        [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $this->freezeSecond();
+        $this->event($source, 'report-1', '2026-12-08T10:00:00Z', overrides: ['title' => '=dangerous formula', 'external_alert_id' => 'report-1']);
+        $this->event($source, 'report-2', '2026-12-08T10:00:01Z', overrides: ['external_alert_id' => 'report-2']);
+        $first = DB::table('alerts')->where('title', '=dangerous formula')->first();
+        DB::table('alerts')->where('id', $first->id)->update(['acknowledged_at' => now()->addSeconds(30), 'resolved_at' => now()->addSeconds(90), 'state' => 'resolved']);
+        $date = now()->utc()->toDateString();
+        $base = '/workspaces/'.$workspace->id;
+        $api = '/api/v1'.$base;
+        $keys = app(ApiKeys::class);
+        $key = $keys->issue($owner, $workspace->id, 'Report reader', 1, ['reports:read']);
+        $read = $keys->issue($owner, $workspace->id, 'Other scope', 1, ['alerts:read']);
+        $this->withToken($read)->getJson($api.'/reports')->assertForbidden();
+        $this->withToken($key)->getJson($api.'/reports?from='.$date.'&to='.$date)->assertOk()->assertJsonPath('data.alerts.resolved', 1)->assertJsonPath('data.alerts.active', 1)->assertJsonPath('data.mtta.samples', 1)->assertJsonPath('data.mtta.seconds', 30)->assertJsonPath('data.mttr.seconds', 90)->assertJsonPath('data.credit_usage', null);
+        $this->getJson($api.'/reports?from=2020-01-01&to=2026-12-31')->assertUnprocessable();
+        $page = $this->getJson($api.'/reports/alerts?per_page=1')->assertOk()->assertJsonCount(1, 'data')->json();
+        $next = $this->getJson($api.'/reports/alerts?per_page=1&cursor='.urlencode($page['next_cursor']))->assertOk()->assertJsonCount(1, 'data')->json();
+        $this->assertNotSame($page['data'][0]['id'], $next['data'][0]['id']);
+        $this->getJson($api.'/reports/alerts?cursor=invalid')->assertUnprocessable();
+        foreach (['deliveries', 'attempts', 'audit'] as $dataset) {
+            $this->getJson($api.'/reports/'.$dataset)->assertOk()->assertJsonStructure(['data', 'next_cursor']);
+        }
+        $this->actingAs($owner)->get($base.'/reports')->assertOk()->assertSee('Reports');
+        $export = $this->get($base.'/reports/export/alerts?from='.$date.'&to='.$date)->assertOk();
+        $this->assertStringContainsString("'=dangerous formula", $export->streamedContent());
+
+        $other = Workspace::create(['name' => 'Other']);
+        $this->getJson('/api/v1/workspaces/'.$other->id.'/reports')->assertForbidden();
+        $viewer = User::create(['name' => 'Viewer', 'email' => 'viewer@example.invalid', 'password' => 'test-password']);
+        DB::table('memberships')->insert(['workspace_id' => $workspace->id, 'user_id' => $viewer->id, 'role' => 'viewer']);
+        $this->actingAs($viewer)->get($base.'/reports')->assertForbidden();
+        $this->postJson($base.'/retention', ['raw_days' => 1, 'confirm' => true])->assertForbidden();
+        $this->actingAs($owner)->postJson($base.'/retention', ['raw_days' => 1])->assertUnprocessable();
+        $this->post($base.'/retention', ['raw_days' => 1, 'confirm' => '1'])->assertRedirect();
+        $receipt = DB::table('ingress_events')->where('external_event_id', 'report-1')->first();
+        DB::table('ingress_events')->where('id', $receipt->id)->update(['received_at' => now()->subDays(2)]);
+        $retention = app(Retention::class);
+        $this->assertSame(1, $retention->run());
+        $this->assertSame(0, $retention->run());
+        $this->assertDatabaseHas('ingress_events', ['id' => $receipt->id, 'raw_encrypted' => null, 'canonical' => $receipt->canonical, 'event_key' => $receipt->event_key]);
+        $this->assertDatabaseCount('ingress_events', 2);
+        $this->assertDatabaseCount('alerts', 2);
+        $this->assertDatabaseHas('audit_logs', ['workspace_id' => $workspace->id, 'action' => 'retention.raw_pruned']);
+        $this->assertCount(0, $fake->calls);
     }
 
     public function test_simulator_projects_branches_without_live_side_effects(): void
