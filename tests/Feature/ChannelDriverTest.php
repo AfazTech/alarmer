@@ -124,6 +124,13 @@ class ChannelDriverTest extends TestCase
                 return $this;
             }
 
+            public function from(string $from): self
+            {
+                $this->fields['from'] = $from;
+
+                return $this;
+            }
+
             public function subject(string $subject): self
             {
                 $this->fields['subject'] = $subject;
@@ -151,7 +158,7 @@ class ChannelDriverTest extends TestCase
 
             public function mailer(string $name): object
             {
-                if ($name !== 'smtp') {
+                if (! in_array($name, ['smtp', 'noc'], true)) {
                     throw new \LogicException('Unexpected mailer.');
                 }
 
@@ -161,7 +168,11 @@ class ChannelDriverTest extends TestCase
         $payload = ['alert_id' => 'test', 'event' => ['severity' => 'warning', 'title' => "Test\r\nSubject"]];
         $outcome = app(Provider::class)->send('email', ['target' => 'recipient@example.invalid'], $payload, 'test');
         $this->assertSame('accepted', $outcome->state);
-        $this->assertSame(['to' => 'recipient@example.invalid', 'subject' => 'Test  Subject'], $message->fields);
+        $this->assertSame(['from' => config('mail.from.address'), 'to' => 'recipient@example.invalid', 'subject' => 'Test  Subject'], $message->fields);
         $this->assertStringContainsString('Alert: test', $mailer->body);
+        config(['mail.mailers.noc' => ['transport' => 'smtp', 'host' => 'smtp.example.invalid']]);
+        $outcome = app(Provider::class)->send('email', ['target' => 'recipient@example.invalid', 'mailer' => 'noc', 'from' => 'noc@example.invalid'], $payload, 'test');
+        $this->assertSame('accepted', $outcome->state);
+        $this->assertSame('noc@example.invalid', $message->fields['from']);
     }
 }

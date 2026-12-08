@@ -27,10 +27,10 @@ Gate: PARTIALLY VERIFIED. All five implementation items are complete; fake-clock
 
 ## P3 — Communications and contacts
 - [x] Add SMS, phone call, Bale and push drivers; explicit capability declarations and configuration/health/test UI. See [P3 evidence](P3-STATUS.md).
-- [ ] Add supported inbound email, Telegram, Bale and SMS integrations, plus manual source UI. Partial: native Telegram webhook, authenticated relay endpoints for all four channels, custom mapping and manual submission implemented/tested; direct email/Bale/SMS connectors remain. See [inbound](INBOUND.md).
+- [x] Add supported inbound email, Telegram, Bale and SMS integrations, plus manual source UI. Native Telegram, Bale polling relay, MTA email pipe, authenticated SMS gateway relay and manual submission. See [inbound](INBOUND.md).
 - [x] Implement contacts, verified endpoints, groups, on-call rotations, overrides and calendars. See [P3 evidence](P3-STATUS.md).
 - [x] Implement secure interactive actions and supported delivery receipts. See [P3 evidence](P3-STATUS.md).
-- [ ] Complete provider-instance management, rate limits and isolated worker workloads. Partial: workspace-owned reusable bot/gateway providers, encrypted credentials, rotation, pause/resume, shared intervals, dedicated gateway queue and supervisor are implemented and tested. Managed provider catalog, per-provider SMTP, existing-destination migration and real gateway worker load testing remain. See [provider instances](PROVIDERS.md).
+- [x] Complete provider-instance management, rate limits and isolated worker workloads. Personal/managed providers, installation SMTP profiles, destination reassignment, cross-workspace managed rate limit and real Redis gateway worker isolation. See [provider instances](PROVIDERS.md).
 Gate: all seven outbound channel contracts tested with fakes; actual provider live tests only when credentials and explicit authorization are available; callback replay and permission tests pass.
 
 ## P4 — Developer experience and operations

@@ -2,7 +2,7 @@
 
 return [
     'default' => env('MAIL_MAILER', 'log'),
-    'mailers' => [
+    'mailers' => array_replace([
         'smtp' => [
             'transport' => 'smtp',
             'scheme' => env('MAIL_SCHEME', 'smtps'),
@@ -13,6 +13,6 @@ return [
             'timeout' => 15,
         ],
         'log' => ['transport' => 'log'],
-    ],
+    ], json_decode((string) env('ALARMER_SMTP_MAILERS', '{}'), true) ?: []),
     'from' => ['address' => env('MAIL_FROM_ADDRESS'), 'name' => env('MAIL_FROM_NAME', 'Alarmer')],
 ];

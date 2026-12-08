@@ -4,6 +4,7 @@ namespace App\Modules\Delivery\Presentation;
 
 use App\Contracts\WorkspaceAuthorization;
 use App\Modules\Delivery\Application\ChannelRegistry;
+use App\Modules\Delivery\Application\ManagedProfiles;
 use App\Modules\Identity\Domain\MembershipRole;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,21 +23,24 @@ final class ChannelController
         $smtpConfigured = config('mail.default') === 'smtp' && (bool) config('mail.mailers.smtp.host') && (bool) config('mail.from.address');
         $destinations->through(function ($destination) use ($smtpConfigured, $workspace) {
             $last = DB::table('deliveries')->where('workspace_id', $workspace)->where('destination_id', $destination->id)->orderByDesc('updated_at')->orderByDesc('id')->first(['state', 'updated_at']);
-            $destination->configuration_status = ! $destination->enabled ? 'disabled' : ($destination->channel === 'email' && ! $smtpConfigured ? 'smtp_not_configured' : 'stored_not_live_verified');
+            $destination->configuration_status = ! $destination->enabled ? 'disabled' : ($destination->channel === 'email' && ! $destination->provider_instance_id && ! $smtpConfigured ? 'smtp_not_configured' : 'stored_not_live_verified');
             if ($destination->enabled && $destination->provider_instance_id) {
-                $enabled = DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $destination->provider_instance_id)->value('enabled');
+                $instance = DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $destination->provider_instance_id)->first();
+                $enabled = $instance && $instance->enabled && ManagedProfiles::active($instance);
                 if (! $enabled) {
                     $destination->configuration_status = 'provider_paused';
                 }
             }
             $revision = $destination->provider_instance_id ? DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $destination->provider_instance_id)->value('revision') : null;
-            $destination->verified = $destination->verified_at !== null && (string) $revision === (string) $destination->verified_provider_revision;
+            $destination->verified = $destination->configuration_status !== 'provider_paused' && $destination->verified_at !== null && (string) $revision === (string) $destination->verified_provider_revision;
             $destination->last_probe = DB::table('destination_probes')->where('workspace_id', $workspace)->where('destination_id', $destination->id)->orderByDesc('created_at')->orderByDesc('id')->first(['state', 'expires_at']);
             $destination->last_delivery = $last;
 
             return $destination;
         });
 
-        return Inertia::render('Channels', compact('workspace', 'capabilities', 'destinations'));
+        $providers = DB::table('provider_instances')->where('workspace_id', $workspace)->where('enabled', true)->select('id', 'name', 'channel')->orderBy('name')->limit(100)->get();
+
+        return Inertia::render('Channels', compact('workspace', 'capabilities', 'destinations', 'providers'));
     }
 }

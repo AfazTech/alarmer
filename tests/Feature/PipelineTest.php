@@ -10,6 +10,7 @@ use App\Modules\Delivery\Application\DeliveryRelay;
 use App\Modules\Delivery\Application\DestinationProbes;
 use App\Modules\Delivery\Application\Destinations;
 use App\Modules\Delivery\Application\DispatchDelivery;
+use App\Modules\Delivery\Application\ManagedProfiles;
 use App\Modules\Delivery\Application\ProviderInstances;
 use App\Modules\Delivery\Application\Receipts;
 use App\Modules\Delivery\Domain\Outcome;
@@ -720,5 +721,84 @@ class PipelineTest extends TestCase
         $this->assertSame(0, Artisan::call('queue:work', ['connection' => 'redis', '--queue' => 'delivery', '--once' => true, '--sleep' => 0]));
         $this->assertCount(1, $fake->calls);
         $this->assertDatabaseCount('delivery_attempts', 1);
+    }
+
+    public function test_managed_provider_catalog_global_rate_and_reassignment(): void
+    {
+        [$owner, $workspace] = $this->setupPipeline();
+        $fake = $this->fake();
+        $token = str_repeat('managed-secret-', 3);
+        $endpoint = 'https://gateway.example.invalid/send';
+        $profile = ['name' => 'Managed SMS', 'channel' => 'sms', 'version' => 1, 'interval_seconds' => 10, 'configuration' => ['endpoint' => $endpoint, 'token' => $token]];
+        config(['alarmer.managed_providers' => ['global-sms' => $profile]]);
+        $providers = app(ProviderInstances::class);
+        $destinations = app(Destinations::class);
+        $input = ['name' => 'Managed', 'channel' => 'sms', 'managed_key' => 'global-sms', 'interval_seconds' => 1];
+        $first = $providers->create($owner, $workspace->id, $input);
+        $other = Workspace::create(['name' => 'Other']);
+        DB::table('memberships')->insert(['workspace_id' => $other->id, 'user_id' => $owner->id, 'role' => 'owner']);
+        $second = $providers->create($owner, $other->id, $input);
+        $a = $destinations->create($owner, $workspace->id, ['name' => 'Existing', 'channel' => 'sms', 'target' => '+12025550123', 'endpoint' => $endpoint, 'token' => str_repeat('old', 12), 'interval_seconds' => 1]);
+        DB::table('destinations')->where('id', $a)->update(['verified_at' => now()]);
+        $destinations->assign($owner, $workspace->id, $a, $first);
+        $this->assertDatabaseHas('destinations', ['id' => $a, 'provider_instance_id' => $first, 'verified_at' => null]);
+        $this->assertSame(['target' => '+12025550123'], json_decode(Crypt::decryptString(DB::table('destinations')->where('id', $a)->value('configuration')), true));
+        $b = $destinations->create($owner, $other->id, ['name' => 'Other', 'channel' => 'sms', 'provider_instance_id' => $second, 'target' => '+12025550124', 'interval_seconds' => 1]);
+        $this->actingAs($owner)->get('/workspaces/'.$workspace->id.'/providers')->assertOk()->assertSee('Managed SMS')->assertDontSee($token)->assertDontSee($endpoint);
+        $this->postJson('/workspaces/'.$workspace->id.'/destinations/'.$a.'/assign-provider', ['provider_instance_id' => $second])->assertUnprocessable();
+        $probes = app(DestinationProbes::class);
+        $pa = $probes->issue($owner, $workspace->id, $a);
+        $pb = $probes->issue($owner, $other->id, $b);
+        $probes->send($workspace->id, $pa);
+        $probes->send($other->id, $pb);
+        $this->assertCount(1, $fake->calls);
+        $this->assertSame($token, $fake->calls[0][1]['token']);
+        $this->assertDatabaseHas('destination_probes', ['id' => $pb, 'state' => 'queued']);
+        $this->travel(10)->seconds();
+        $probes->send($other->id, $pb);
+        $this->assertCount(2, $fake->calls);
+        $this->assertSame($token, $fake->calls[1][1]['token']);
+        $profile['version'] = 2;
+        config(['alarmer.managed_providers' => ['global-sms' => $profile]]);
+        $this->assertFalse(ManagedProfiles::active(DB::table('provider_instances')->where('id', $first)->first()));
+        $providers->rotate($owner, $workspace->id, $first, []);
+        $this->assertDatabaseHas('provider_instances', ['id' => $first, 'managed_version' => 2, 'revision' => 2]);
+        $this->assertDatabaseCount('managed_provider_slots', 1);
+    }
+
+    public function test_installation_managed_smtp_only(): void
+    {
+        [$owner, $workspace] = $this->setupPipeline();
+        $fake = $this->fake();
+        config(['mail.mailers.noc' => ['transport' => 'smtp', 'host' => 'smtp.example.invalid', 'port' => 587], 'alarmer.managed_providers' => ['noc-email' => ['name' => 'NOC mail', 'channel' => 'email', 'version' => 1, 'interval_seconds' => 1, 'configuration' => ['mailer' => 'noc', 'from' => 'noc@example.invalid']]]]);
+        $this->actingAs($owner)->postJson('/workspaces/'.$workspace->id.'/providers', ['name' => 'Untrusted', 'channel' => 'email', 'interval_seconds' => 1, 'mailer' => 'evil'])->assertUnprocessable();
+        $id = app(ProviderInstances::class)->create($owner, $workspace->id, ['name' => 'NOC', 'channel' => 'email', 'managed_key' => 'noc-email', 'interval_seconds' => 1]);
+        $destination = app(Destinations::class)->create($owner, $workspace->id, ['name' => 'Email', 'channel' => 'email', 'provider_instance_id' => $id, 'target' => 'operator@example.invalid', 'interval_seconds' => 1]);
+        $probes = app(DestinationProbes::class);
+        $probe = $probes->issue($owner, $workspace->id, $destination);
+        $probes->send($workspace->id, $probe);
+        $this->assertCount(1, $fake->calls);
+        $this->assertSame(['mailer' => 'noc', 'from' => 'noc@example.invalid', 'target' => 'operator@example.invalid'], $fake->calls[0][1]);
+        $this->assertDatabaseHas('destination_probes', ['id' => $probe, 'state' => 'accepted']);
+    }
+
+    public function test_real_redis_gateway_worker_isolation(): void
+    {
+        if (getenv('ALARMER_INFRA_TEST') !== '1') {
+            $this->markTestSkipped('Requires isolated MariaDB and Redis.');
+        }
+        [$owner, $workspace, $source, , $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $destination = app(Destinations::class)->create($owner, $workspace->id, ['name' => 'SMS', 'channel' => 'sms', 'target' => '+12025550123', 'endpoint' => 'https://gateway.example.invalid/send', 'token' => str_repeat('x', 32), 'interval_seconds' => 1]);
+        $definition['nodes'][0]['destinations'] = [$destination];
+        app(Rules::class)->publish($owner, $workspace->id, 'Gateway worker', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'gateway-worker', '2026-12-08T10:00:00Z');
+        config(['queue.default' => 'redis']);
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertSame(0, Artisan::call('queue:work', ['connection' => 'redis', '--queue' => 'delivery', '--once' => true, '--sleep' => 0]));
+        $this->assertCount(0, $fake->calls);
+        $this->assertSame(0, Artisan::call('queue:work', ['connection' => 'redis', '--queue' => 'delivery-gateway', '--once' => true, '--sleep' => 0]));
+        $this->assertCount(1, $fake->calls);
+        $this->assertDatabaseHas('deliveries', ['destination_id' => $destination, 'state' => 'accepted']);
     }
 }

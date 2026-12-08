@@ -43,6 +43,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: find app bootstrap routes public tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/relay
       - run: composer test
       - run: composer lint
       - run: composer analyse

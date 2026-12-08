@@ -60,6 +60,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/workspaces/{workspace}/directory/{kind}', [DirectoryController::class, 'store'])->whereIn('kind', ['contact', 'group', 'rotation'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/directory/{kind}/{id}', [DirectoryController::class, 'update'])->whereIn('kind', ['contact', 'group', 'rotation'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/rotations/{rotation}/overrides', [DirectoryController::class, 'override'])->middleware('throttle:30,1');
+    Route::post('/workspaces/{workspace}/destinations/{destination}/assign-provider', [ProviderController::class, 'assign'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/destinations/{destination}/probe', [ProbeController::class, 'issue'])->middleware('throttle:10,1');
     Route::post('/workspaces/{workspace}/destinations/{destination}/verify', [ProbeController::class, 'confirm'])->middleware('throttle:30,1');
     Route::get('/workspaces/{workspace}/channels', [ChannelController::class, 'index'])->name('channels.index');

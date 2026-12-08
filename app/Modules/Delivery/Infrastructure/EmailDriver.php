@@ -33,11 +33,14 @@ final class EmailDriver implements ChannelDriver
     public function send(array $configuration, array $payload, string $deliveryId): Outcome
     {
         // SMTP is installation-managed; tenant-controlled SMTP servers are not allowed.
-        if (config('mail.default') !== 'smtp' || ! config('mail.mailers.smtp.host') || ! config('mail.from.address')) {
+        $mailer = $configuration['mailer'] ?? 'smtp';
+        $from = $configuration['from'] ?? config('mail.from.address');
+        if ((! isset($configuration['mailer']) && config('mail.default') !== 'smtp') || config('mail.mailers.'.$mailer.'.transport') !== 'smtp' || ! config('mail.mailers.'.$mailer.'.host') || ! $from) {
             return new Outcome('permanent_failure', 'smtp_not_configured');
         }
         try {
-            $message = Mail::mailer('smtp')->raw(ChannelRegistry::message($payload), function ($message) use ($configuration, $payload): void {
+            $message = Mail::mailer($mailer)->raw(ChannelRegistry::message($payload), function ($message) use ($configuration, $payload, $from): void {
+                $message->from($from);
                 $message->to($configuration['target'])->subject(str_replace(["\r", "\n"], ' ', ($payload['rendered']['subject'] ?? ((($payload['phase'] ?? null) === 'recovery' ? 'Resolved: ' : '').$payload['event']['title']))));
             });
 

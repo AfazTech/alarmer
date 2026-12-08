@@ -69,7 +69,7 @@ final class DestinationProbes
             }
             $destination = DB::table('destinations')->where('workspace_id', $workspace)->where('id', $probe->destination_id)->lockForUpdate()->first();
             $instance = $destination?->provider_instance_id ? DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $destination->provider_instance_id)->where('channel', $destination->channel)->lockForUpdate()->first() : null;
-            if (! $destination || ! $destination->enabled || ($destination->provider_instance_id && (! $instance || ! $instance->enabled))) {
+            if (! $destination || ! $destination->enabled || ($destination->provider_instance_id && (! $instance || ! $instance->enabled || ! ManagedProfiles::active($instance)))) {
                 $this->finish($workspace, $id, 'permanent_failure', 'queued');
 
                 return null;
@@ -93,6 +93,11 @@ final class DestinationProbes
                 $code = Crypt::decryptString($probe->challenge_encrypted);
             } catch (Throwable) {
                 $this->finish($workspace, $id, 'permanent_failure', 'queued');
+
+                return null;
+            }
+            if ($instance && ($managedDue = ManagedProfiles::reserve($instance))) {
+                DB::table('destination_probes')->where('workspace_id', $workspace)->where('id', $id)->update(['lease_until' => $managedDue]);
 
                 return null;
             }
@@ -131,7 +136,7 @@ final class DestinationProbes
             $probe = DB::table('destination_probes')->where('workspace_id', $workspace)->where('destination_id', $row->id)->orderByDesc('created_at')->orderByDesc('id')->lockForUpdate()->first();
             abort_unless($probe && $probe->state === 'accepted' && Carbon::parse($probe->expires_at)->gt(now()) && $probe->failed_checks < 5, 422, 'No active verification challenge.');
             $instance = $row->provider_instance_id ? DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $row->provider_instance_id)->first() : null;
-            abort_if($row->provider_instance_id && (! $instance || ! $instance->enabled), 409, 'Provider disabled.');
+            abort_if($row->provider_instance_id && (! $instance || ! $instance->enabled || ! ManagedProfiles::active($instance)), 409, 'Provider disabled.');
             $revision = $instance?->revision;
             abort_unless((string) $revision === (string) $probe->provider_revision, 409, 'Provider configuration changed.');
             if (! hash_equals($probe->challenge_hash, self::hash($probe->id, $code))) {

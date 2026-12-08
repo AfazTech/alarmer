@@ -76,13 +76,18 @@ final class DispatchDelivery
             $instance = null;
             if ($destination->provider_instance_id) {
                 $instance = DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $destination->provider_instance_id)->where('channel', $destination->channel)->lockForUpdate()->first();
-                if (! $instance || ! $instance->enabled) {
+                if (! $instance || ! $instance->enabled || ! ManagedProfiles::active($instance)) {
                     DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $id)->update(['lease_until' => now()->addSeconds(60)]);
 
                     return null;
                 }
                 if ($instance->next_send_at && Carbon::parse($instance->next_send_at)->gt(now())) {
                     DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $id)->update(['lease_until' => $instance->next_send_at]);
+
+                    return null;
+                }
+                if ($managedDue = ManagedProfiles::reserve($instance)) {
+                    DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $id)->update(['lease_until' => $managedDue]);
 
                     return null;
                 }

@@ -17,4 +17,13 @@ Issue a dedicated receipt token for a shared SMS/Call/Push instance from Provide
 ## Evidence (2026-12-08)
 Base main eeee717. Isolated Netherlands server. MariaDB + Redis: 53 tests / 707 assertions, no skips. Pint: 127 files passed. Larastan, frontend graph test, TypeScript, Vite build and diff check passed. Tests include contact/group/rotation selection, override overlap rejection, directory isolation, explicit probe authorization and rate limit, challenge replay prevention and verified-only routing, receipt authentication/instance scope/replay/conflict, signed link permission/tamper/expiry/replay, and native Telegram secret-token and deduplication. No live external messages/calls or production deployment. Latest GitHub CI not verified.
 
-Three of five P3 implementation items are complete. Remaining: direct email/Bale/SMS connectors (authenticated relay support exists); managed catalog, per-provider SMTP, existing-destination reassignment and live gateway worker load validation. Independent P2 concurrent worker acceptance remains open.
+All five P3 implementation checklist items are complete for the supported contracts. See final verification below.
+
+
+## Final implementation and verification
+
+Added installation-managed provider catalog, version refresh, shared global rate reservation, named SMTP profiles, safe destination reassignment, and deployable email MTA/Bale polling/SMS gateway relay. See PROVIDERS.md and INBOUND.md.
+
+On the isolated Netherlands server: MariaDB + Redis 56 PHP tests / 736 assertions, zero skips or failures; 5 Python relay tests; frontend graph test; Pint 130 files; Larastan, TypeScript, Vite build and diff check passed. The real Redis gateway-worker isolation test uses a fake outbound provider. All seven outbound driver contracts and callback replay/permission checks passed. Latest GitHub CI not yet verified.
+
+Implementation status: P3 complete for supported integrations. Live provider acceptance remains conditional on actual credentials and explicit authorization. No external email, SMS, calls or bot messages sent; no real MTA/Bale/SMS gateway installed; vendor-specific proprietary adapters and direct IMAP/POP polling are outside the implemented relay contract. Production load benchmarking and independent P2 concurrent worker acceptance remain open. No production deployment.
