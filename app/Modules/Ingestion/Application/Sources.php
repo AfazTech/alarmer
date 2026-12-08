@@ -15,7 +15,7 @@ final class Sources
 
     public function create(User $actor, string $workspace, string $name, string $transport): array
     {
-        validator(compact('name', 'transport'), ['name' => 'required|string|max:100', 'transport' => 'required|in:native,webhook'])->validate();
+        validator(compact('name', 'transport'), ['name' => 'required|string|max:100', 'transport' => 'required|in:native,webhook,manual,email,telegram,bale,sms'])->validate();
 
         return DB::transaction(function () use ($actor, $workspace, $name, $transport): array {
             $this->lockManager($actor, $workspace);
@@ -24,7 +24,7 @@ final class Sources
             DB::table('sources')->insert(['id' => $id, 'workspace_id' => $workspace, 'name' => $name, 'transport' => $transport, 'token_hash' => hash('sha256', $token), 'enabled' => true, 'created_at' => now(), 'updated_at' => now()]);
             $this->audit->record($workspace, $actor->id, 'source.created', ['source_id' => $id]);
 
-            return ['id' => $id, 'token' => $token, 'transport' => $transport];
+            return ['id' => $id, 'token' => $transport === 'manual' ? null : $token, 'transport' => $transport];
         }, 3);
     }
 
@@ -34,7 +34,7 @@ final class Sources
             $this->lockManager($actor, $workspace);
             $source = DB::table('sources')->where('workspace_id', $workspace)->where('id', $id)->lockForUpdate()->first();
             abort_unless($source, 404);
-            abort_if($source->transport === 'schedule', 422, 'Internal sources are managed by the scheduler.');
+            abort_if(in_array($source->transport, ['schedule', 'manual'], true), 422, 'Internal sources have no external token.');
             $token = 'als_'.bin2hex(random_bytes(32));
             DB::table('sources')->where('workspace_id', $workspace)->where('id', $id)->update(['token_hash' => hash('sha256', $token), 'updated_at' => now()]);
             $this->audit->record($workspace, $actor->id, 'source.rotated', ['source_id' => $id]);

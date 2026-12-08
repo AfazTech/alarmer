@@ -8,6 +8,7 @@ use App\Modules\Adapters\Domain\Mapping;
 use App\Modules\Identity\Application\Audit;
 use App\Modules\Identity\Domain\MembershipRole;
 use App\Modules\Ingestion\Domain\CanonicalEvent;
+use App\Modules\Ingestion\Domain\InboundMessage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -48,7 +49,7 @@ final class Adapters
             $this->authorize($actor, $workspace);
             $source = DB::table('sources')->where('workspace_id', $workspace)->where('id', $sourceId)->lockForUpdate()->first();
             abort_unless($source, 404);
-            abort_unless($source->transport === 'webhook', 422, 'Only webhook sources use custom adapters.');
+            abort_unless(in_array($source->transport, array_merge(['webhook'], InboundMessage::CHANNELS), true), 422, 'This source does not support custom adapters.');
             $binding = DB::table('source_adapter_bindings')->where('workspace_id', $workspace)->where('source_id', $source->id);
             if ($version === null) {
                 $binding->delete();
@@ -67,13 +68,17 @@ final class Adapters
 
     public function normalize(string $workspace, string $source, string $transport, string $raw): array
     {
-        if ($transport === 'webhook') {
+        if (in_array($transport, array_merge(['webhook'], InboundMessage::CHANNELS), true)) {
             $version = DB::table('source_adapter_bindings as b')->join('adapter_versions as v', function ($join): void {
                 $join->on('v.workspace_id', '=', 'b.workspace_id')->on('v.id', '=', 'b.adapter_version_id');
             })->where('b.workspace_id', $workspace)->where('b.source_id', $source)->select('v.id', 'v.definition')->first();
             if ($version) {
                 return [Mapping::apply($version->definition, $raw), $version->id];
             }
+        }
+
+        if (in_array($transport, InboundMessage::CHANNELS, true)) {
+            return [InboundMessage::decode($transport, $raw), $transport.':1.0'];
         }
 
         return [CanonicalEvent::decode($raw), 'native:1.0'];

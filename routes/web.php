@@ -9,6 +9,7 @@ use App\Modules\Delivery\Presentation\ProviderController;
 use App\Modules\Identity\Presentation\MemberController;
 use App\Modules\Identity\Presentation\SessionController;
 use App\Modules\Identity\Presentation\WorkspaceController;
+use App\Modules\Ingestion\Presentation\ManualController;
 use App\Modules\Ingestion\Presentation\SourceController;
 use App\Modules\Scheduling\Presentation\ScheduleController;
 use App\Modules\Templates\Presentation\TemplateController;
@@ -29,6 +30,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/workspaces/{workspace}/schedules/{schedule}/toggle', [ScheduleController::class, 'toggle']);
     Route::get('/workspaces/{workspace}/sources', [SourceController::class, 'index'])->name('sources.index');
     Route::get('/workspaces/{workspace}/events/{event}', [SourceController::class, 'event'])->name('events.show');
+    Route::get('/workspaces/{workspace}/sources/{source}/manual', [ManualController::class, 'create'])->name('manual.create');
+    Route::post('/workspaces/{workspace}/sources/{source}/manual', [ManualController::class, 'store'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/sources', [SourceController::class, 'store'])->name('sources.store');
     Route::post('/workspaces/{workspace}/sources/{source}/rotate', [SourceController::class, 'rotate'])->name('sources.rotate');
     Route::post('/workspaces/{workspace}/sources/{source}/toggle', [SourceController::class, 'toggle'])->name('sources.toggle');

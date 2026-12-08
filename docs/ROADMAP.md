@@ -27,7 +27,7 @@ Gate: PARTIALLY VERIFIED. All five implementation items are complete; fake-clock
 
 ## P3 — Communications and contacts
 - [ ] Add SMS, phone call, Bale and push drivers; explicit capability declarations and configuration/health/test UI. Partial: all seven outbound drivers, capability registry, destination configuration, status and non-sending channel preview implemented/tested; live connectivity/test-send workflow and concrete gateway integrations remain. See [P3 channels](CHANNELS.md).
-- [ ] Add supported inbound email, Telegram, Bale and SMS integrations, plus manual source UI.
+- [ ] Add supported inbound email, Telegram, Bale and SMS integrations, plus manual source UI. Partial: authenticated inbound relay endpoints for all four channels, versioned adapters and role-scoped manual event submission are implemented and tested. Direct mailbox/bot/vendor integrations remain pending. See [inbound channels](INBOUND.md).
 - [ ] Implement contacts, verified endpoints, groups, on-call rotations, overrides and calendars.
 - [ ] Implement secure interactive actions and supported delivery receipts.
 - [ ] Complete provider-instance management, rate limits and isolated worker workloads. Partial: workspace-owned reusable bot/gateway providers, encrypted credentials, rotation, pause/resume, shared intervals, dedicated gateway queue and supervisor are implemented and tested. Managed provider catalog, per-provider SMTP, existing-destination migration and real gateway worker load testing remain. See [provider instances](PROVIDERS.md).

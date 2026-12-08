@@ -21,3 +21,5 @@ Start with `AGENTS.md` and the roadmap before implementing features.
 P3 communications are in progress. The initial [outbound channel drivers and gateway contract](docs/CHANNELS.md) add Bale and authenticated HTTPS gateway drivers for SMS, voice call and push. No live provider delivery has been verified.
 
 [Shared provider instances](docs/PROVIDERS.md) support reusable encrypted bot/gateway credentials, rotation, pause/resume, shared rate limits and an isolated gateway queue.
+
+[Inbound channels and manual events](docs/INBOUND.md) support authenticated email, Telegram, Bale and SMS relay envelopes, custom adapters and role-scoped manual firing/recovery from the workspace UI.

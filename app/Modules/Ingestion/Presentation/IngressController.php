@@ -20,6 +20,11 @@ final class IngressController
         return $this->receive($request, $source, 'webhook');
     }
 
+    public function inbound(Request $request, string $channel, string $source): JsonResponse
+    {
+        return $this->receive($request, $source, $channel);
+    }
+
     private function receive(Request $request, string $source, string $transport): JsonResponse
     {
         abort_unless($request->isJson(), 415);

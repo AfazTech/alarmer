@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/v1/workspaces/{workspace}', [WorkspaceController::class, 'apiShow'])->middleware('throttle:60,1');
 
 Route::post('/v1/events/{source}', [IngressController::class, 'native'])->middleware('throttle:120,1');
+Route::post('/v1/inbound/{channel}/{source}', [IngressController::class, 'inbound'])->whereIn('channel', ['email', 'telegram', 'bale', 'sms'])->middleware('throttle:120,1');
 Route::post('/v1/webhooks/{source}', [IngressController::class, 'webhook'])->middleware('throttle:120,1');
 
 Route::get('/v1/workspaces/{workspace}/alerts', [AlertController::class, 'apiIndex'])->middleware('throttle:60,1');

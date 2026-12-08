@@ -4,6 +4,7 @@ namespace App\Modules\Ingestion\Application;
 
 use App\Modules\Adapters\Application\Adapters;
 use App\Modules\Ingestion\Domain\CanonicalEvent;
+use App\Modules\Ingestion\Domain\InboundMessage;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -15,7 +16,7 @@ final class AcceptEvent
     public function execute(string $sourceId, string $transport, ?string $token, string $raw): array
     {
         abort_unless(is_string($token) && preg_match('/^als_[a-f0-9]{64}$/D', $token), 401);
-        abort_unless(in_array($transport, ['native', 'webhook'], true), 401);
+        abort_unless(in_array($transport, array_merge(['native', 'webhook'], InboundMessage::CHANNELS), true), 401);
         abort_if(strlen($raw) > CanonicalEvent::MAX_BYTES, 413);
 
         return DB::transaction(function () use ($sourceId, $transport, $token, $raw): array {
@@ -35,6 +36,17 @@ final class AcceptEvent
             abort_unless($source && $source->enabled && $source->transport === 'schedule', 403);
 
             return $this->persist($source, $raw, CanonicalEvent::decode($raw), 'schedule:1.0');
+        }, 3);
+    }
+
+    /** Internal entrypoint; only ManualEvents calls this after workspace authorization. */
+    public function acceptManual(string $workspace, string $sourceId, string $raw): array
+    {
+        return DB::transaction(function () use ($workspace, $sourceId, $raw): array {
+            $source = DB::table('sources')->where('workspace_id', $workspace)->where('id', $sourceId)->lockForUpdate()->first();
+            abort_unless($source && $source->enabled && $source->transport === 'manual', 404);
+
+            return $this->persist($source, $raw, CanonicalEvent::decode($raw), 'manual:1.0');
         }, 3);
     }
 

@@ -21,12 +21,13 @@ final class SourceController
         $role = $this->access->role($request->user(), $workspace);
         abort_unless($role, 403);
         $manage = in_array($role, [MembershipRole::Owner, MembershipRole::Admin], true);
+        $operate = $manage || $role === MembershipRole::Operator;
         $sources = DB::table('sources as s')->leftJoin('source_adapter_bindings as b', function ($join): void {
             $join->on('b.workspace_id', '=', 's.workspace_id')->on('b.source_id', '=', 's.id');
         })->where('s.workspace_id', $workspace)->select('s.id', 's.name', 's.transport', 's.enabled', 'b.adapter_version_id')->orderBy('s.name')->orderBy('s.id')->paginate(25, pageName: 'sources');
         $events = DB::table('ingress_events')->where('workspace_id', $workspace)->select('id', 'source_id', 'external_event_id', 'state', 'received_at')->orderByDesc('received_at')->orderByDesc('id')->paginate(25, pageName: 'events');
 
-        return Inertia::render('Sources', compact('workspace', 'manage', 'sources', 'events'));
+        return Inertia::render('Sources', compact('workspace', 'manage', 'operate', 'sources', 'events'));
     }
 
     public function event(Request $request, string $workspace, string $event): InertiaResponse
@@ -41,11 +42,16 @@ final class SourceController
         return Inertia::render('EventDetail', compact('workspace', 'receipt', 'evaluations'));
     }
 
-    public function store(Request $request, string $workspace): Response
+    public function store(Request $request, string $workspace): Response|RedirectResponse
     {
-        $data = $request->validate(['name' => 'required|string|max:100', 'transport' => 'required|in:native,webhook']);
+        $data = $request->validate(['name' => 'required|string|max:100', 'transport' => 'required|in:native,webhook,manual,email,telegram,bale,sms']);
 
-        return $this->secret($workspace, $this->sources->create($request->user(), $workspace, $data['name'], $data['transport']));
+        $source = $this->sources->create($request->user(), $workspace, $data['name'], $data['transport']);
+        if ($source['transport'] === 'manual') {
+            return redirect()->route('sources.index', $workspace);
+        }
+
+        return $this->secret($workspace, $source);
     }
 
     public function rotate(Request $request, string $workspace, string $source): Response
