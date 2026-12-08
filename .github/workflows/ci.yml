@@ -55,6 +55,24 @@ jobs:
           DB_PASSWORD: ci-test-only
           REDIS_HOST: 127.0.0.1
           REDIS_PORT: 6379
+      - name: Independent concurrent scheduler/worker and crash test
+        run: php tests/Integration/concurrency.php
+        env:
+          ALARMER_CONCURRENCY_TEST: '1'
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          DB_CONNECTION: mysql
+          DB_DATABASE: alarmer_test
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USERNAME: alarmer_test
+          DB_PASSWORD: ci-test-only
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: 6379
+          REDIS_PREFIX: 'alarmer_concurrency:'
+          QUEUE_CONNECTION: redis
+          CACHE_STORE: array
+          SESSION_DRIVER: array
       - name: Validate Compose and build image
         run: |
           cp .env.example .env

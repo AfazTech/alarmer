@@ -31,3 +31,5 @@ P4 developer API is in progress. See [scopes and examples](docs/DEVELOPER-API.md
 [Rule simulator](docs/SIMULATOR.md) previews published rule revisions using canonical JSON, source payloads or stored receipts, without sending or writing alert state.
 
 [Reports and retention](docs/REPORTING.md) and [operational runbook](docs/OPERATIONS.md) add workspace analytics, CSV/history, raw retention, scheduler heartbeat and local metrics.
+
+[Operational test evidence](docs/OPERATIONS-TESTS.md) records independent concurrency, a killed worker with unknown-outcome recovery, bounded load measurement and a SQL restore drill.

@@ -27,3 +27,5 @@ If backlog rises, inspect local metrics and Horizon, DB locks, Redis connectivit
 This runbook is deployment guidance, not a verified production release. The current dev server/Compose smoke checks, isolated MariaDB/Redis test suite and local health tests do not establish production FPM/TLS, backup/restore, capacity or independent concurrent scheduler/worker acceptance. Verify those before closing P4.
 
 Real Redis heartbeat test passed (authentication, missing/stale/healthy state), as part of 61 tests / 917 assertions on isolated MariaDB and Redis.
+
+An isolated SQL dump/restore and real concurrent worker/crash drill passed on 2026-12-08. See [operational test evidence](OPERATIONS-TESTS.md) for measured scope and limitations; production restore/cutover remains unverified.
