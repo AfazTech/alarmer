@@ -5,6 +5,7 @@ namespace App\Modules\Alerts\Presentation;
 use App\Contracts\WorkspaceAuthorization;
 use App\Modules\Alerts\Application\AlertActions;
 use App\Modules\Alerts\Application\EvaluateEvent;
+use App\Modules\Alerts\Application\ResolveAlert;
 use App\Modules\Delivery\Application\Destinations;
 use App\Modules\Identity\Application\ApiKeys;
 use App\Modules\Identity\Domain\MembershipRole;
@@ -58,7 +59,7 @@ final class AlertController
         $this->keys->authorize($request->bearerToken(), $workspace, 'alerts:read');
         $state = $request->validate(['state' => 'nullable|in:active,resolved,expired'])['state'] ?? null;
 
-        return response()->json($this->alerts($workspace, $state)->paginate(25))->header('Cache-Control', 'no-store');
+        return response()->json($this->alerts($workspace, $state)->paginate((int) ($request->validate(['per_page' => 'sometimes|integer|min:1|max:100', 'page' => 'sometimes|integer|min:1'])['per_page'] ?? 25))->withQueryString())->header('Cache-Control', 'no-store');
     }
 
     public function apiShow(Request $request, string $workspace, string $alert): JsonResponse
@@ -70,18 +71,7 @@ final class AlertController
 
     public function resolve(Request $request, string $workspace, string $alert): RedirectResponse
     {
-        DB::transaction(function () use ($request, $workspace, $alert): void {
-            DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
-            abort_unless($this->access->allows($request->user(), $workspace, MembershipRole::Owner, MembershipRole::Admin, MembershipRole::Operator), 403);
-            $row = DB::table('alerts')->where('workspace_id', $workspace)->where('id', $alert)->lockForUpdate()->first();
-            abort_unless($row, 404);
-            $version = DB::table('rule_versions')->where('workspace_id', $workspace)->where('id', $row->rule_version_id)->first();
-            abort_unless(json_decode($version->definition, true, flags: JSON_THROW_ON_ERROR)['resolve']['manual'], 403);
-            if ($row->state === 'active') {
-                $this->engine->close($workspace, $row->id, null, $request->user()->id);
-                DB::table('alert_identities')->where('workspace_id', $workspace)->where('rule_id', $row->rule_id)->where('identity_key', $row->identity_key)->where('active_alert_id', $row->id)->update(['active_alert_id' => null, 'watermark' => max($row->last_occurred_at, now()->utc()->format('Y-m-d\TH:i:s.u\Z'))]);
-            }
-        }, 3);
+        app(ResolveAlert::class)->execute($request->user(), $workspace, $alert);
 
         return redirect()->route('alerts.show', [$workspace, $alert]);
     }

@@ -10,11 +10,18 @@ use Illuminate\Support\Str;
 
 final class ApiKeys
 {
+    public const SCOPES = ['workspace:read', 'alerts:read', 'alerts:write', 'sources:read', 'sources:write', 'events:read', 'events:write', 'rules:read', 'rules:write', 'configuration:read'];
+
+    public static function scopeRules(): array
+    {
+        return ['scopes' => 'required|array|min:1|max:'.count(self::SCOPES), 'scopes.*' => 'required|in:'.implode(',', self::SCOPES).'|distinct'];
+    }
+
     public function __construct(private WorkspaceAuthorization $access, private Audit $audit) {}
 
     public function issue(User $user, string $workspace, string $name, int $days, array $scopes = ['workspace:read']): string
     {
-        validator(['scopes' => $scopes], ['scopes' => 'required|array|min:1|max:2', 'scopes.*' => 'required|in:workspace:read,alerts:read|distinct'])->validate();
+        validator(['scopes' => $scopes], self::scopeRules())->validate();
 
         return DB::transaction(function () use ($user, $workspace, $name, $days, $scopes): string {
             DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
@@ -47,7 +54,7 @@ final class ApiKeys
         });
     }
 
-    public function authorize(?string $token, string $workspace, string $scope): void
+    public function authorize(?string $token, string $workspace, string $scope): User
     {
         abort_unless(is_string($token) && preg_match('/^alm_[a-f0-9]{64}$/D', $token), 401);
         $key = DB::table('api_keys')->where('token_hash', hash('sha256', $token))
@@ -56,5 +63,7 @@ final class ApiKeys
         abort_unless($key->workspace_id === $workspace && in_array($scope, json_decode($key->scopes, true, flags: JSON_THROW_ON_ERROR), true), 403);
         $user = User::find($key->user_id);
         abort_unless($user && $this->access->allows($user, $workspace, MembershipRole::Owner, MembershipRole::Admin), 403);
+
+        return $user;
     }
 }

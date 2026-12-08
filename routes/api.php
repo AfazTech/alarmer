@@ -2,6 +2,7 @@
 
 use App\Modules\Alerts\Presentation\AlertController;
 use App\Modules\Delivery\Presentation\ReceiptController;
+use App\Modules\Developer\Presentation\DeveloperController;
 use App\Modules\Identity\Presentation\WorkspaceController;
 use App\Modules\Ingestion\Presentation\IngressController;
 use Illuminate\Support\Facades\Route;
@@ -16,3 +17,13 @@ Route::post('/v1/webhooks/{source}', [IngressController::class, 'webhook'])->mid
 
 Route::get('/v1/workspaces/{workspace}/alerts', [AlertController::class, 'apiIndex'])->middleware('throttle:60,1');
 Route::get('/v1/workspaces/{workspace}/alerts/{alert}', [AlertController::class, 'apiShow'])->middleware('throttle:60,1');
+
+Route::prefix('/v1/workspaces/{workspace}')->middleware('throttle:60,1')->group(function (): void {
+    Route::get('/rules/{rule}/versions', [DeveloperController::class, 'ruleVersions']);
+    Route::post('/sources', [DeveloperController::class, 'createSource']);
+    Route::post('/sources/{source}/manual', [DeveloperController::class, 'manual']);
+    Route::post('/rules', [DeveloperController::class, 'publishRule']);
+    Route::post('/alerts/{alert}/actions/{action}', [DeveloperController::class, 'action'])->whereIn('action', ['resolve', 'acknowledge', 'silence', 'unsilence']);
+    Route::get('/{resource}', [DeveloperController::class, 'index'])->whereIn('resource', ['sources', 'events', 'rules', 'destinations', 'providers', 'schedules', 'contacts', 'groups', 'rotations', 'templates']);
+    Route::get('/{resource}/{id}', [DeveloperController::class, 'show'])->whereIn('resource', ['sources', 'events', 'rules', 'destinations', 'providers', 'schedules', 'contacts', 'groups', 'rotations', 'templates']);
+});

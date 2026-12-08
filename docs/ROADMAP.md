@@ -34,7 +34,7 @@ Gate: PARTIALLY VERIFIED. All five implementation items are complete; fake-clock
 Gate: all seven outbound channel contracts tested with fakes; actual provider live tests only when credentials and explicit authorization are available; callback replay and permission tests pass.
 
 ## P4 — Developer experience and operations
-- [ ] Complete scoped developer API and OpenAPI documentation/examples, pagination and consistent errors.
+- [ ] Complete scoped developer API and OpenAPI documentation/examples, pagination and consistent errors. Partial: scoped inventory/detail endpoints, rule revision read/publish, source creation, manual event submission and alert actions, plus initial OpenAPI contract. Full management API parity remains open. See [developer API](DEVELOPER-API.md).
 - [ ] Implement simulator dry run, authorized live test and historical sandbox replay with traces.
 - [ ] Complete reporting, alert/delivery history, retention, audit, exports and dashboard.
 - [ ] Document deployment, backup/restore, upgrades, worker scaling, metrics, dead-man monitoring and incident procedures.

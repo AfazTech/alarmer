@@ -25,3 +25,5 @@ P3 communications are in progress. The initial [outbound channel drivers and gat
 [Inbound channels and manual events](docs/INBOUND.md) support authenticated email, Telegram, Bale and SMS relay envelopes, custom adapters and role-scoped manual firing/recovery from the workspace UI.
 
 [P3 status](docs/P3-STATUS.md): directory recipients, on-call calendar, explicit verification test sends, signed acknowledgement links, gateway receipts and native Telegram inbound webhooks. Native email/Bale/SMS connectors and remaining provider management are not yet closed.
+
+P4 developer API is in progress. See [scopes and examples](docs/DEVELOPER-API.md) and [initial OpenAPI contract](docs/openapi.json).

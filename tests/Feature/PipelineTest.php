@@ -87,6 +87,51 @@ class PipelineTest extends TestCase
         return $provider;
     }
 
+    public function test_developer_inventory_and_write_scopes_are_isolated(): void
+    {
+        [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();
+        $base = '/api/v1/workspaces/'.$workspace->id;
+        $keys = app(ApiKeys::class);
+        $read = $keys->issue($owner, $workspace->id, 'Reader', 1, ['sources:read', 'events:read', 'rules:read', 'configuration:read', 'alerts:read']);
+        $write = $keys->issue($owner, $workspace->id, 'Writer', 1, ['sources:write', 'events:write', 'rules:write', 'alerts:write']);
+        $this->getJson($base.'/sources')->assertUnauthorized();
+        $this->withToken($read)->getJson($base.'/sources?per_page=1')->assertOk()->assertJsonPath('per_page', 1)->assertJsonPath('data.0.id', $source['id'])->assertDontSee($source['token'])->assertJsonMissingPath('data.0.token_hash');
+        $this->getJson($base.'/sources?per_page=101')->assertUnprocessable();
+        $this->getJson($base.'/destinations/'.$destination)->assertOk()->assertJsonMissingPath('data.configuration')->assertDontSee('https://example.invalid/alerts');
+        foreach (['providers', 'schedules', 'contacts', 'groups', 'rotations', 'templates', 'events', 'rules'] as $resource) {
+            $this->getJson($base.'/'.$resource)->assertOk()->assertJsonStructure(['data', 'total', 'per_page']);
+        }
+        $this->getJson($base.'/rules/'.$rule.'/versions')->assertOk()->assertJsonPath('data.0.definition.entry', 'notify');
+        $this->postJson($base.'/sources', ['name' => 'Manual', 'transport' => 'manual'])->assertForbidden();
+        $this->withToken($write)->getJson($base.'/sources')->assertForbidden();
+        $manual = $this->postJson($base.'/sources', ['name' => 'Manual', 'transport' => 'manual'])->assertCreated()->assertJsonPath('data.token', null)->json('data.id');
+        $this->postJson($base.'/sources', ['name' => 'External', 'transport' => 'native'])->assertCreated()->assertJsonStructure(['data' => ['id', 'token', 'transport']]);
+        $definition['sources'] = [$manual];
+        $definition['match'] = ['op' => 'eq', 'path' => 'type', 'value' => 'manual.alert'];
+        $definition['actions'] = ['acknowledge' => ['owner'], 'silence' => ['owner']];
+        $this->postJson($base.'/rules', ['name' => 'Manual', 'definition' => $definition])->assertCreated()->assertJsonPath('data.active_revision', 1);
+        $event = ['event_id' => 'manual-api-1', 'external_alert_id' => 'incident-api', 'type' => 'manual.alert', 'title' => 'API alert', 'severity' => 'critical', 'status' => 'firing', 'occurred_at' => '2026-12-08T10:00:00Z'];
+        $path = $base.'/sources/'.$manual.'/manual';
+        $receipt = $this->postJson($path, $event)->assertAccepted()->json('data.id');
+        $this->postJson($path, $event)->assertOk()->assertJsonPath('data.duplicate', true);
+        $this->assertSame(1, app(OutboxRelay::class)->run());
+        $alert = DB::table('alerts')->first()->id;
+        $actions = $base.'/alerts/'.$alert.'/actions/';
+        $this->withToken($read)->getJson($base.'/events/'.$receipt)->assertOk()->assertJsonMissingPath('data.raw_encrypted')->assertJsonMissingPath('data.canonical');
+        $this->postJson($actions.'acknowledge')->assertForbidden();
+        $this->withToken($write)->postJson($actions.'silence', [])->assertUnprocessable();
+        $this->postJson($actions.'silence', ['minutes' => 10])->assertOk();
+        $this->postJson($actions.'unsilence')->assertOk()->assertJsonPath('data.silenced_until', null);
+        $this->postJson($actions.'acknowledge')->assertOk();
+        $this->postJson($actions.'resolve')->assertOk()->assertJsonPath('data.state', 'resolved');
+        $this->assertDatabaseHas('deliveries', ['alert_id' => $alert, 'state' => 'cancelled']);
+        $other = Workspace::create(['name' => 'Other']);
+        $this->postJson('/api/v1/workspaces/'.$other->id.'/sources', ['name' => 'Wrong', 'transport' => 'manual'])->assertForbidden();
+        $this->withToken($read)->getJson('/api/v1/workspaces/'.$other->id.'/sources')->assertForbidden();
+        DB::table('api_keys')->where('token_hash', hash('sha256', $write))->update(['revoked_at' => now()]);
+        $this->withToken($write)->postJson($path, $event)->assertUnauthorized();
+    }
+
     public function test_destination_verification_and_verified_contact_routing(): void
     {
         [$owner, $workspace, , $destination] = $this->setupPipeline();
