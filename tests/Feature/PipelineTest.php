@@ -7,6 +7,7 @@ use App\Modules\Alerts\Application\ExpireAlerts;
 use App\Modules\Delivery\Application\DeliveryRelay;
 use App\Modules\Delivery\Application\Destinations;
 use App\Modules\Delivery\Application\DispatchDelivery;
+use App\Modules\Delivery\Application\ProviderInstances;
 use App\Modules\Delivery\Domain\Outcome;
 use App\Modules\Delivery\Domain\Provider;
 use App\Modules\Delivery\Infrastructure\ChannelProvider;
@@ -22,6 +23,7 @@ use App\Modules\Rules\Application\Rules;
 use App\Modules\Templates\Application\Templates;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -78,6 +80,69 @@ class PipelineTest extends TestCase
         $this->app->instance(Provider::class, $provider);
 
         return $provider;
+    }
+
+    public function test_shared_provider_rate_limit_pause_and_credential_rotation(): void
+    {
+        [$owner, $workspace, $source, , $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $providers = app(ProviderInstances::class);
+        $old = str_repeat('old', 10);
+        $new = str_repeat('new', 10);
+        $endpoint = 'https://gateway.example.invalid/send';
+        $id = $providers->create($owner, $workspace->id, ['name' => 'Shared SMS', 'channel' => 'sms', 'token' => $old, 'endpoint' => $endpoint, 'interval_seconds' => 10]);
+        $first = app(Destinations::class)->create($owner, $workspace->id, ['name' => 'First', 'channel' => 'sms', 'provider_instance_id' => $id, 'target' => '+12025550123', 'interval_seconds' => 1]);
+        $second = app(Destinations::class)->create($owner, $workspace->id, ['name' => 'Second', 'channel' => 'sms', 'provider_instance_id' => $id, 'target' => '+12025550124', 'interval_seconds' => 1]);
+        $this->assertSame(['target' => '+12025550123'], json_decode(Crypt::decryptString(DB::table('destinations')->where('id', $first)->value('configuration')), true));
+        $this->assertStringNotContainsString($old, DB::table('provider_instances')->where('id', $id)->value('configuration'));
+        $definition['nodes'][0]['destinations'] = [$first, $second];
+        app(Rules::class)->publish($owner, $workspace->id, 'Shared SMS', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'shared', '2026-12-07T10:00:00Z');
+        $this->assertSame(2, app(DeliveryRelay::class)->run());
+        $this->assertCount(1, $fake->calls);
+        $this->assertSame($old, $fake->calls[0][1]['token']);
+        $this->assertDatabaseHas('delivery_attempts', ['provider_instance_id' => $id, 'provider_revision' => 1, 'state' => 'accepted']);
+        $path = '/workspaces/'.$workspace->id.'/providers';
+        $this->actingAs($owner)->get($path)->assertOk()->assertSee('Shared SMS')->assertDontSee($old)->assertDontSee($endpoint);
+        $this->post($path.'/'.$id.'/rotate', ['token' => $new, 'endpoint' => $endpoint])->assertRedirect();
+        $this->assertDatabaseHas('provider_instances', ['id' => $id, 'revision' => 2]);
+        $this->travel(9)->seconds();
+        $this->assertSame(0, app(DeliveryRelay::class)->run());
+        $this->post($path.'/'.$id.'/toggle')->assertRedirect();
+        $this->travel(1)->seconds();
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertCount(1, $fake->calls);
+        $this->assertDatabaseHas('deliveries', ['state' => 'queued', 'attempt_count' => 0]);
+        $this->post($path.'/'.$id.'/toggle')->assertRedirect();
+        $this->post($path.'/'.$id.'/configure', ['name' => 'Updated', 'interval_seconds' => 20])->assertRedirect();
+        $this->travel(60)->seconds();
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $this->assertCount(2, $fake->calls);
+        $this->assertSame($new, $fake->calls[1][1]['token']);
+        $this->assertDatabaseHas('delivery_attempts', ['provider_instance_id' => $id, 'provider_revision' => 2, 'state' => 'accepted']);
+        $this->assertSame(2, DB::table('deliveries')->where('state', 'accepted')->count());
+        $this->assertDatabaseHas('provider_instances', ['id' => $id, 'name' => 'Updated', 'interval_seconds' => 20]);
+        $other = Workspace::create(['name' => 'Other']);
+        DB::table('memberships')->insert(['workspace_id' => $other->id, 'user_id' => $owner->id, 'role' => 'owner']);
+        $this->postJson('/workspaces/'.$other->id.'/destinations', ['name' => 'Wrong workspace', 'channel' => 'sms', 'provider_instance_id' => $id, 'target' => '+12025550125', 'interval_seconds' => 1])->assertUnprocessable();
+        $this->postJson('/workspaces/'.$other->id.'/providers/'.$id.'/rotate', ['token' => $old, 'endpoint' => $endpoint])->assertNotFound();
+        $this->postJson('/workspaces/'.$workspace->id.'/destinations', ['name' => 'Wrong channel', 'channel' => 'call', 'provider_instance_id' => $id, 'target' => '+12025550125', 'interval_seconds' => 1])->assertUnprocessable();
+        $viewer = User::create(['name' => 'Viewer', 'email' => 'viewer@example.invalid', 'password' => 'test-password']);
+        DB::table('memberships')->insert(['workspace_id' => $workspace->id, 'user_id' => $viewer->id, 'role' => 'viewer']);
+        $this->actingAs($viewer)->get($path)->assertForbidden();
+        $this->postJson($path.'/'.$id.'/toggle')->assertForbidden();
+    }
+
+    public function test_gateway_queue_is_isolated(): void
+    {
+        [$owner, $workspace, $source, , $definition, $rule] = $this->setupPipeline();
+        $destination = app(Destinations::class)->create($owner, $workspace->id, ['name' => 'Gateway', 'channel' => 'call', 'target' => '+12025550123', 'endpoint' => 'https://gateway.example.invalid/send', 'token' => str_repeat('x', 32), 'interval_seconds' => 1]);
+        $definition['nodes'][0]['destinations'] = [$destination];
+        app(Rules::class)->publish($owner, $workspace->id, 'Call', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'call', '2026-12-07T10:00:00Z');
+        Queue::fake();
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        Queue::assertPushedOn('delivery-gateway', SendDelivery::class);
     }
 
     public function test_gateway_destination_and_diagnostics_are_scoped_and_redacted(): void

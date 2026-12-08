@@ -17,14 +17,22 @@ final class Destinations
     public function create(User $actor, string $workspace, array $data): string
     {
         $this->authorize($actor, $workspace);
-        validator($data, ['name' => 'required|string|max:100', 'channel' => 'required|string|max:16', 'target' => 'required|string|max:2048', 'token' => 'nullable|string|max:256', 'endpoint' => 'nullable|string|max:2048', 'interval_seconds' => 'required|integer|min:1|max:3600'])->validate();
-        $configuration = $this->channels->configuration($data['channel'], $data);
+        validator($data, ['name' => 'required|string|max:100', 'channel' => 'required|string|max:16', 'target' => 'required|string|max:2048', 'token' => 'nullable|string|max:256', 'endpoint' => 'nullable|string|max:2048', 'provider_instance_id' => 'nullable|string|size:26', 'interval_seconds' => 'required|integer|min:1|max:3600'])->validate();
 
-        return DB::transaction(function () use ($actor, $workspace, $data, $configuration): string {
+        return DB::transaction(function () use ($actor, $workspace, $data): string {
             DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
             $this->authorize($actor, $workspace);
+            $instance = null;
+            if (! empty($data['provider_instance_id'])) {
+                $instance = DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $data['provider_instance_id'])->where('channel', $data['channel'])->lockForUpdate()->first();
+                abort_unless($instance && $instance->enabled, 422, 'Invalid or disabled provider instance.');
+                $configuration = $this->channels->configuration($data['channel'], ProviderInstances::decrypt($instance) + ['target' => $data['target']]);
+                $configuration = ['target' => $configuration['target']];
+            } else {
+                $configuration = $this->channels->configuration($data['channel'], $data);
+            }
             $id = (string) Str::ulid();
-            DB::table('destinations')->insert(['id' => $id, 'workspace_id' => $workspace, 'name' => $data['name'], 'channel' => $data['channel'], 'configuration' => Crypt::encryptString(json_encode($configuration, JSON_THROW_ON_ERROR)), 'interval_seconds' => (int) $data['interval_seconds'], 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('destinations')->insert(['id' => $id, 'workspace_id' => $workspace, 'name' => $data['name'], 'channel' => $data['channel'], 'provider_instance_id' => $instance?->id, 'configuration' => Crypt::encryptString(json_encode($configuration, JSON_THROW_ON_ERROR)), 'interval_seconds' => (int) $data['interval_seconds'], 'created_at' => now(), 'updated_at' => now()]);
             $this->audit->record($workspace, $actor->id, 'destination.created', ['destination_id' => $id]);
 
             return $id;

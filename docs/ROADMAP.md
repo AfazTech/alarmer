@@ -30,7 +30,7 @@ Gate: PARTIALLY VERIFIED. All five implementation items are complete; fake-clock
 - [ ] Add supported inbound email, Telegram, Bale and SMS integrations, plus manual source UI.
 - [ ] Implement contacts, verified endpoints, groups, on-call rotations, overrides and calendars.
 - [ ] Implement secure interactive actions and supported delivery receipts.
-- [ ] Complete provider-instance management, rate limits and isolated worker workloads.
+- [ ] Complete provider-instance management, rate limits and isolated worker workloads. Partial: workspace-owned reusable bot/gateway providers, encrypted credentials, rotation, pause/resume, shared intervals, dedicated gateway queue and supervisor are implemented and tested. Managed provider catalog, per-provider SMTP, existing-destination migration and real gateway worker load testing remain. See [provider instances](PROVIDERS.md).
 Gate: all seven outbound channel contracts tested with fakes; actual provider live tests only when credentials and explicit authorization are available; callback replay and permission tests pass.
 
 ## P4 — Developer experience and operations

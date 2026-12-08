@@ -23,3 +23,7 @@ Run migrations before starting the scheduler on this revision. The existing sche
 ## Advanced P2 policy
 
 Run migrations before starting new workers and scheduler. See [P2 status](P2-STATUS.md) for graph, grouping, recovery and template configuration. The scheduler evaluates durable policy decisions and expires alerts every ten seconds; ingestion and delivery workers remain separate. Back up before upgrading; rollback of older delivery uniqueness constraints may be impossible when repeated logical steps exist.
+
+## Shared providers
+
+Run migrations before starting the new code and restart Horizon workers after upgrade so the delivery-gateway supervisor is active. The scheduler routes SMS, Call and Push delivery jobs to delivery-gateway; other existing delivery jobs keep the delivery queue. See PROVIDERS.md.

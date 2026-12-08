@@ -72,10 +72,25 @@ final class DispatchDelivery
 
                 return null;
             }
+            $instance = null;
+            if ($destination->provider_instance_id) {
+                $instance = DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $destination->provider_instance_id)->where('channel', $destination->channel)->lockForUpdate()->first();
+                if (! $instance || ! $instance->enabled) {
+                    DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $id)->update(['lease_until' => now()->addSeconds(60)]);
+
+                    return null;
+                }
+                if ($instance->next_send_at && Carbon::parse($instance->next_send_at)->gt(now())) {
+                    DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $id)->update(['lease_until' => $instance->next_send_at]);
+
+                    return null;
+                }
+                DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $instance->id)->update(['next_send_at' => now()->addSeconds($instance->interval_seconds)]);
+            }
             $number = $delivery->attempt_count + 1;
             DB::table('destinations')->where('workspace_id', $workspace)->where('id', $destination->id)->update(['next_send_at' => now()->addSeconds($destination->interval_seconds)]);
             DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $id)->update(['state' => 'sending', 'attempt_count' => $number, 'lease_until' => now()->addSeconds(120), 'updated_at' => now()]);
-            DB::table('delivery_attempts')->insert(['id' => (string) Str::ulid(), 'workspace_id' => $workspace, 'delivery_id' => $id, 'number' => $number, 'state' => 'sending', 'started_at' => now()]);
+            DB::table('delivery_attempts')->insert(['id' => (string) Str::ulid(), 'workspace_id' => $workspace, 'delivery_id' => $id, 'number' => $number, 'state' => 'sending', 'provider_instance_id' => $instance?->id, 'provider_revision' => $instance?->revision, 'started_at' => now()]);
             $this->timeline->record($workspace, $delivery->alert_id, 'delivery.sending', details: ['delivery_id' => $id, 'attempt' => $number]);
 
             $members = [[$delivery, $number, $alert]];
@@ -103,7 +118,7 @@ final class DispatchDelivery
                     }
                     $n = $peer->attempt_count + 1;
                     DB::table('deliveries')->where('workspace_id', $workspace)->where('id', $peer->id)->update(['state' => 'sending', 'attempt_count' => $n, 'lease_until' => now()->addSeconds(120), 'updated_at' => now()]);
-                    DB::table('delivery_attempts')->insert(['id' => (string) Str::ulid(), 'workspace_id' => $workspace, 'delivery_id' => $peer->id, 'number' => $n, 'state' => 'sending', 'started_at' => now()]);
+                    DB::table('delivery_attempts')->insert(['id' => (string) Str::ulid(), 'workspace_id' => $workspace, 'delivery_id' => $peer->id, 'number' => $n, 'state' => 'sending', 'provider_instance_id' => $instance?->id, 'provider_revision' => $instance?->revision, 'started_at' => now()]);
                     $this->timeline->record($workspace, $peer->alert_id, 'delivery.sending', details: ['delivery_id' => $peer->id, 'attempt' => $n]);
                     $members[] = [$peer, $n, $member];
                 }
@@ -118,14 +133,17 @@ final class DispatchDelivery
                 }
             }
 
-            return [$delivery, $destination, $number, $members, $batch];
+            return [$delivery, $destination, $number, $members, $batch, $instance];
         }, 3);
         if ($claim === null) {
             return;
         }
-        [$delivery, $destination, $number, $members, $batch] = $claim;
+        [$delivery, $destination, $number, $members, $batch, $instance] = $claim;
         try {
             $config = json_decode(Crypt::decryptString($destination->configuration), true, flags: JSON_THROW_ON_ERROR);
+            if ($instance) {
+                $config = ProviderInstances::decrypt($instance) + $config;
+            }
             $payload = json_decode($delivery->payload, true, flags: JSON_THROW_ON_ERROR);
         } catch (Throwable) {
             $this->finishBatch($workspace, $members, new Outcome('permanent_failure', 'invalid_configuration'));

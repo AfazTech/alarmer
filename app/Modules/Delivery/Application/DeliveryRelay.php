@@ -23,7 +23,10 @@ final class DeliveryRelay
                 continue;
             }
             try {
-                Queue::push(new SendDelivery($row->workspace_id, $row->id), '', 'delivery');
+                $channel = DB::table('deliveries as d')->join('destinations as t', function ($join): void {
+                    $join->on('d.workspace_id', '=', 't.workspace_id')->on('d.destination_id', '=', 't.id');
+                })->where('d.workspace_id', $row->workspace_id)->where('d.id', $row->id)->value('t.channel');
+                Queue::push(new SendDelivery($row->workspace_id, $row->id), '', in_array($channel, ['sms', 'call', 'push'], true) ? 'delivery-gateway' : 'delivery');
                 $count++;
             } catch (Throwable) {
                 // A lost enqueue is recovered by the next expired lease.
