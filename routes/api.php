@@ -3,6 +3,7 @@
 use App\Modules\Alerts\Presentation\AlertController;
 use App\Modules\Delivery\Presentation\ReceiptController;
 use App\Modules\Developer\Presentation\DeveloperController;
+use App\Modules\Developer\Presentation\ManagementController;
 use App\Modules\Identity\Presentation\WorkspaceController;
 use App\Modules\Ingestion\Presentation\IngressController;
 use App\Modules\Reporting\Presentation\ReportController;
@@ -32,6 +33,12 @@ Route::prefix('/v1/workspaces/{workspace}')->middleware('throttle:60,1')->group(
     Route::post('/sources/{source}/manual', [DeveloperController::class, 'manual']);
     Route::post('/rules', [DeveloperController::class, 'publishRule']);
     Route::post('/alerts/{alert}/actions/{action}', [DeveloperController::class, 'action'])->whereIn('action', ['resolve', 'acknowledge', 'silence', 'unsilence']);
-    Route::get('/{resource}', [DeveloperController::class, 'index'])->whereIn('resource', ['sources', 'events', 'rules', 'destinations', 'providers', 'schedules', 'contacts', 'groups', 'rotations', 'templates']);
-    Route::get('/{resource}/{id}', [DeveloperController::class, 'show'])->whereIn('resource', ['sources', 'events', 'rules', 'destinations', 'providers', 'schedules', 'contacts', 'groups', 'rotations', 'templates']);
+    Route::get('/provider-catalog', [ManagementController::class, 'catalog']);
+    Route::get('/members', [ManagementController::class, 'members']);
+    Route::get('/{resource}/{id}/versions', [ManagementController::class, 'versions'])->whereIn('resource', ['adapters', 'templates']);
+    Route::post('/{resource}/preview', [ManagementController::class, 'preview'])->whereIn('resource', ['adapters', 'templates']);
+    Route::post('/{resource}', [ManagementController::class, 'create'])->whereIn('resource', ['adapters', 'templates', 'destinations', 'providers', 'schedules', 'contacts', 'groups', 'rotations', 'maintenance', 'api-keys', 'members', 'retention']);
+    Route::post('/{resource}/{id}/{operation}', [ManagementController::class, 'change'])->whereIn('resource', ['sources', 'rules', 'schedules', 'destinations', 'providers', 'maintenance', 'contacts', 'groups', 'rotations', 'api-keys', 'members'])->whereIn('operation', ['enabled', 'rotate', 'adapter', 'rollback', 'configure', 'receipt-token', 'assign-provider', 'probe', 'verify', 'update', 'overrides', 'revoke', 'remove']);
+    Route::get('/{resource}', [DeveloperController::class, 'index'])->whereIn('resource', ['sources', 'events', 'rules', 'destinations', 'providers', 'schedules', 'contacts', 'groups', 'rotations', 'templates', 'adapters', 'maintenance', 'overrides', 'deliveries', 'attempts', 'api-keys']);
+    Route::get('/{resource}/{id}', [DeveloperController::class, 'show'])->whereIn('resource', ['sources', 'events', 'rules', 'destinations', 'providers', 'schedules', 'contacts', 'groups', 'rotations', 'templates', 'adapters', 'maintenance', 'overrides', 'deliveries', 'attempts', 'api-keys']);
 });

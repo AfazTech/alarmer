@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Modules\Adapters\Domain\Presets;
 use App\Modules\Alerts\Application\ExpireAlerts;
 use App\Modules\Contacts\Application\Directory;
 use App\Modules\Delivery\Application\ChannelRegistry;
@@ -90,6 +91,74 @@ class PipelineTest extends TestCase
         return $provider;
     }
 
+    public function test_management_api_parity_scopes_and_machine_errors(): void
+    {
+        [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();
+        $base = '/api/v1/workspaces/'.$workspace->id;
+        $keys = app(ApiKeys::class);
+        $read = $keys->issue($owner, $workspace->id, 'Reader', 5, ['configuration:read']);
+        $key = $keys->issue($owner, $workspace->id, 'Management', 5, ['configuration:read', 'configuration:write', 'sources:write', 'rules:write', 'keys:manage', 'members:manage', 'retention:write']);
+        $this->getJson($base.'/providers')->assertUnauthorized()->assertJsonPath('code', 'unauthenticated');
+        $this->withToken($read)->postJson($base.'/providers', [])->assertForbidden()->assertJsonPath('code', 'forbidden');
+        $this->withToken($key)->postJson($base.'/providers', [])->assertUnprocessable()->assertJsonPath('code', 'validation_failed')->assertJsonStructure(['errors']);
+        $provider = $this->postJson($base.'/providers', ['name' => 'SMS provider', 'channel' => 'sms', 'token' => str_repeat('secret', 8), 'endpoint' => 'https://gateway.example.invalid/send', 'interval_seconds' => 10])->assertCreated()->json('data.id');
+        $target = $this->postJson($base.'/destinations', ['name' => 'SMS endpoint', 'channel' => 'sms', 'provider_instance_id' => $provider, 'target' => '+12025550123', 'interval_seconds' => 1])->assertCreated()->json('data.id');
+        $this->getJson($base.'/providers/'.$provider)->assertOk()->assertJsonMissingPath('data.configuration')->assertDontSee('secret')->assertDontSee('gateway.example.invalid');
+        $this->postJson($base.'/providers/'.$provider.'/configure', ['name' => 'Updated', 'interval_seconds' => 20])->assertOk();
+        $this->postJson($base.'/providers/'.$provider.'/rotate', ['token' => str_repeat('updated', 5), 'endpoint' => 'https://gateway.example.invalid/send'])->assertOk();
+        $this->postJson($base.'/providers/'.$provider.'/enabled', ['enabled' => false])->assertOk()->assertJsonPath('data.enabled', false);
+        $this->postJson($base.'/providers/'.$provider.'/enabled', ['enabled' => false])->assertOk()->assertJsonPath('data.enabled', false);
+        $this->assertDatabaseHas('provider_instances', ['id' => $provider, 'enabled' => false, 'revision' => 2]);
+        $this->postJson($base.'/providers/'.$provider.'/enabled', ['enabled' => true])->assertOk();
+        $this->postJson($base.'/providers/'.$provider.'/receipt-token')->assertOk()->assertJsonStructure(['data' => ['token']]);
+        $this->getJson($base.'/provider-catalog')->assertOk();
+        $this->postJson($base.'/destinations/'.$target.'/probe', ['confirm_send' => true])->assertForbidden();
+        $this->postJson($base.'/destinations/'.$target.'/enabled', ['enabled' => false])->assertOk();
+        $this->postJson($base.'/destinations/'.$target.'/enabled', ['enabled' => true])->assertOk();
+        $adapter = $this->postJson($base.'/adapters', ['name' => 'Zabbix', 'definition' => json_decode(Presets::zabbix(), true, flags: JSON_THROW_ON_ERROR)])->assertCreated()->json('data.id');
+        $family = DB::table('adapter_versions')->where('id', $adapter)->value('adapter_id');
+        $this->getJson($base.'/adapters/'.$family.'/versions')->assertOk()->assertJsonPath('data.0.id', $adapter);
+        $this->postJson($base.'/adapters/preview', ['definition' => json_decode(Presets::zabbix(), true, flags: JSON_THROW_ON_ERROR), 'payload' => Presets::sample()])->assertOk();
+        $webhook = $this->postJson($base.'/sources', ['name' => 'Webhook', 'transport' => 'webhook'])->assertCreated()->json('data.id');
+        $this->postJson($base.'/sources/'.$webhook.'/adapter', ['version' => $adapter])->assertOk();
+        $this->assertDatabaseHas('source_adapter_bindings', ['source_id' => $webhook, 'adapter_version_id' => $adapter]);
+        $this->postJson($base.'/sources/'.$webhook.'/rotate')->assertOk()->assertJsonStructure(['data' => ['token']]);
+        $this->postJson($base.'/sources/'.$webhook.'/enabled', ['enabled' => false])->assertOk();
+        $template = $this->postJson($base.'/templates', ['name' => 'Test', 'definition' => ['sms' => '{{ event.title }}']])->assertCreated()->json('data.id');
+        $family = DB::table('template_versions')->where('id', $template)->value('template_id');
+        $this->getJson($base.'/templates/'.$family.'/versions')->assertOk()->assertJsonPath('data.0.id', $template);
+        $this->postJson($base.'/templates/preview', ['definition' => ['sms' => '{{ event.title }}'], 'channel' => 'sms', 'context' => ['event' => ['title' => 'Test']]])->assertOk()->assertJsonPath('data.body', 'Test');
+        $schedule = $this->postJson($base.'/schedules', ['name' => 'Interval', 'kind' => 'interval', 'timezone' => 'UTC', 'missed_policy' => 'catch_up', 'title' => 'Test', 'severity' => 'info', 'interval_seconds' => 60])->assertCreated()->json('data.id');
+        $this->postJson($base.'/schedules/'.$schedule.'/enabled', ['enabled' => false])->assertOk();
+        $contact = $this->postJson($base.'/contacts', ['name' => 'On call', 'members' => [$target], 'require_verified' => false])->assertCreated()->json('data.id');
+        $group = $this->postJson($base.'/groups', ['name' => 'NOC', 'members' => [$contact]])->assertCreated()->json('data.id');
+        $this->postJson($base.'/groups/'.$group.'/update', ['name' => 'Network', 'members' => [$contact]])->assertOk();
+        $rotation = $this->postJson($base.'/rotations', ['name' => 'Shift', 'members' => [$contact], 'starts_at' => now()->utc()->subHour()->format('Y-m-d\TH:i:s\Z'), 'shift_seconds' => 3600, 'timezone' => 'UTC'])->assertCreated()->json('data.id');
+        $this->postJson($base.'/rotations/'.$rotation.'/overrides', ['contact_id' => $contact, 'starts_at' => now()->utc()->addHour()->format('Y-m-d\TH:i:s\Z'), 'ends_at' => now()->utc()->addHours(2)->format('Y-m-d\TH:i:s\Z')])->assertCreated();
+        $window = $this->postJson($base.'/maintenance', ['name' => 'Window', 'starts_at' => now()->utc()->addHour()->format('Y-m-d\TH:i:s\Z'), 'ends_at' => now()->utc()->addHours(2)->format('Y-m-d\TH:i:s\Z')])->assertCreated()->json('data.id');
+        $this->postJson($base.'/maintenance/'.$window.'/enabled', ['enabled' => false])->assertOk();
+        $this->postJson($base.'/rules/'.$rule.'/rollback', ['revision' => 1])->assertOk()->assertJsonPath('data.active_revision', 2);
+        $this->postJson($base.'/rules/'.$rule.'/enabled', ['enabled' => false])->assertOk();
+        $this->postJson($base.'/retention', ['raw_days' => 30, 'confirm' => true])->assertOk();
+        $this->postJson($base.'/api-keys', ['name' => 'Escalated', 'days' => 1, 'scopes' => ['alerts:write']])->assertForbidden();
+        $this->postJson($base.'/api-keys', ['name' => 'Longer', 'days' => 10, 'scopes' => ['configuration:read']])->assertForbidden();
+        $child = $this->postJson($base.'/api-keys', ['name' => 'Child', 'days' => 1, 'scopes' => ['configuration:read']])->assertCreated()->json('data');
+        $this->getJson($base.'/api-keys')->assertOk()->assertJsonMissingPath('data.0.token_hash')->assertDontSee($child['token']);
+        $this->withToken($child['token'])->getJson($base.'/contacts')->assertOk();
+        $this->postJson($base.'/contacts', ['name' => 'No', 'members' => [$target]])->assertForbidden();
+        $this->withToken($key)->postJson($base.'/api-keys/'.$child['id'].'/revoke')->assertOk();
+        $this->withToken($child['token'])->getJson($base.'/contacts')->assertUnauthorized();
+        $user = User::create(['name' => 'New viewer', 'email' => 'new@example.invalid', 'password' => 'test-password']);
+        $this->withToken($key)->postJson($base.'/members', ['email' => $user->email, 'role' => 'viewer'])->assertOk();
+        $this->getJson($base.'/members')->assertOk();
+        $this->postJson($base.'/members/'.$user->id.'/remove')->assertOk();
+        $this->assertDatabaseMissing('memberships', ['workspace_id' => $workspace->id, 'user_id' => $user->id]);
+        $other = Workspace::create(['name' => 'Other']);
+        $this->postJson('/api/v1/workspaces/'.$other->id.'/providers/'.$provider.'/enabled', ['enabled' => false])->assertForbidden();
+        $this->postJson($base.'/providers/'.$provider.'/update', [])->assertNotFound()->assertJsonPath('code', 'not_found');
+        $this->assertDatabaseHas('retention_settings', ['workspace_id' => $workspace->id, 'raw_days' => 30]);
+    }
+
     public function test_deadman_authentication_and_real_redis_heartbeats(): void
     {
         if (env('ALARMER_INFRA_TEST') !== '1' && env('ALARMER_INFRA_TEST') !== 1) {
@@ -168,6 +237,11 @@ class PipelineTest extends TestCase
         $this->assertDatabaseCount('ingress_events', 2);
         $this->assertDatabaseCount('alerts', 2);
         $this->assertDatabaseHas('audit_logs', ['workspace_id' => $workspace->id, 'action' => 'retention.raw_pruned']);
+        $this->post($base.'/retention', ['raw_days' => null, 'confirm' => '1'])->assertRedirect();
+        $this->assertDatabaseMissing('retention_settings', ['workspace_id' => $workspace->id]);
+        DB::table('ingress_events')->where('external_event_id', 'report-2')->update(['received_at' => now()->subDays(3)]);
+        $this->assertSame(0, $retention->run());
+        $this->assertNotNull(DB::table('ingress_events')->where('external_event_id', 'report-2')->value('raw_encrypted'));
         $this->assertCount(0, $fake->calls);
     }
 
@@ -393,6 +467,9 @@ class PipelineTest extends TestCase
         $this->postJson($path, array_replace($event, ['event_id' => 'receipt-2', 'state' => 'failed']))->assertConflict();
         $this->assertDatabaseHas('delivery_attempts', ['delivery_id' => $delivery->id, 'state' => 'accepted', 'receipt_state' => 'delivered']);
         $this->assertDatabaseCount('provider_receipts', 1);
+        $reportKey = app(ApiKeys::class)->issue($owner, $workspace->id, 'Receipt report', 1, ['reports:read']);
+        $this->withToken($reportKey)->getJson('/api/v1/workspaces/'.$workspace->id.'/reports')->assertOk()->assertJsonPath('data.receipts.delivered', 1);
+        $this->withToken($token);
         $this->assertSame(1, DB::table('alert_timeline')->where('action', 'delivery.receipt')->count());
         $new = $receipts->rotate($owner, $workspace->id, $id);
         $this->postJson($path, $event)->assertUnauthorized();
@@ -734,6 +811,7 @@ class PipelineTest extends TestCase
             ['id' => 'end', 'kind' => 'finish'],
         ];
         app(Rules::class)->publish($owner, $workspace->id, 'Policy', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->travelTo(now()->startOfSecond());
         $this->event($source, 'policy-event', '2026-12-07T10:00:00Z');
         $alert = DB::table('alerts')->first();
         $this->assertDatabaseCount('deliveries', 4);

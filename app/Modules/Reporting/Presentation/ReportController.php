@@ -66,8 +66,8 @@ final class ReportController
     public function configure(Request $request, string $workspace): RedirectResponse
     {
         $this->reports->authorize($request->user(), $workspace);
-        $data = $request->validate(['raw_days' => 'required|integer|min:1|max:3650', 'confirm' => 'required|accepted']);
-        $this->retention->configure($request->user(), $workspace, (int) $data['raw_days']);
+        $data = $request->validate(['raw_days' => 'present|nullable|integer|min:1|max:3650', 'confirm' => 'required|accepted']);
+        $this->retention->configure($request->user(), $workspace, $data['raw_days'] === null ? null : (int) $data['raw_days']);
 
         return redirect()->route('reports.index', $workspace);
     }

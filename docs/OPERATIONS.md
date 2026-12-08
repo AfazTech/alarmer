@@ -24,8 +24,10 @@ Read release notes and migration changes. Test the pinned revision in isolated s
 
 If backlog rises, inspect local metrics and Horizon, DB locks, Redis connectivity and provider quotas. Do not repeatedly enqueue all jobs. The durable outbox and delivery leases recover lost queue jobs. A sending lease timeout becomes unknown, not an automatic resend. Pause affected provider/destination if appropriate, reconcile external provider IDs/receipts, and use controlled recovery procedures. For a suspected credential leak rotate the relevant source/provider/API key, revoke compromised access and review audit history. Preserve evidence and avoid logging credentials or raw payload. For Redis loss restore connectivity and restart worker/scheduler; durable database rows remain the source of truth. For database loss stop all processes and follow restore procedure. Do not run destructive cleanup on a live DB.
 
-This runbook is deployment guidance, not a verified production release. The current dev server/Compose smoke checks, isolated MariaDB/Redis test suite and local health tests do not establish production FPM/TLS, backup/restore, capacity or independent concurrent scheduler/worker acceptance. Verify those before closing P4.
+This runbook is deployment guidance, not a verified production release. The isolated SQL restore, independent worker/scheduler and loopback Nginx/FPM checks below verify local acceptance, not production TLS, disaster recovery or sustained capacity.
 
 Real Redis heartbeat test passed (authentication, missing/stale/healthy state), as part of 61 tests / 917 assertions on isolated MariaDB and Redis.
 
 An isolated SQL dump/restore and real concurrent worker/crash drill passed on 2026-12-08. See [operational test evidence](OPERATIONS-TESTS.md) for measured scope and limitations; production restore/cutover remains unverified.
+
+The reproducible non-root loopback Nginx/PHP-FPM harness is tests/Integration/http-smoke.sh. Use its public-only document root and index.php-only FastCGI routing as a starting point for a staging virtual host; replace test sockets/port and configure TLS and secure cookies before opening access. The harness is not a production installer. See OPERATIONS-TESTS.md.

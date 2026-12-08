@@ -10,14 +10,18 @@ final class Retention
 {
     public function __construct(private Reports $reports, private Audit $audit) {}
 
-    public function configure(User $actor, string $workspace, int $days): void
+    public function configure(User $actor, string $workspace, ?int $days): void
     {
         $this->reports->authorize($actor, $workspace);
-        validator(['days' => $days], ['days' => 'integer|min:1|max:3650'])->validate();
+        validator(['days' => $days], ['days' => 'nullable|integer|min:1|max:3650'])->validate();
         DB::transaction(function () use ($actor, $workspace, $days): void {
             DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
             $this->reports->authorize($actor, $workspace);
-            DB::table('retention_settings')->updateOrInsert(['workspace_id' => $workspace], ['raw_days' => $days, 'updated_at' => now()]);
+            if ($days === null) {
+                DB::table('retention_settings')->where('workspace_id', $workspace)->delete();
+            } else {
+                DB::table('retention_settings')->updateOrInsert(['workspace_id' => $workspace], ['raw_days' => $days, 'updated_at' => now()]);
+            }
             $this->audit->record($workspace, $actor->id, 'retention.configured', ['raw_days' => $days]);
         }, 3);
     }

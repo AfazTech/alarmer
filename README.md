@@ -6,7 +6,7 @@ Alarmer receives alerts from external sources or schedules, normalizes them, eva
 
 ## Project status
 
-P0 foundation is complete and verified. See [installation](docs/INSTALL.md) and [verification status](docs/FOUNDATION-STATUS.md). P1 is complete and verified locally against MariaDB and Redis: event ingestion, versioned adapters, typed routing rules, alert correlation/recovery, durable delivery, Telegram/email/webhook drivers and basic UI/API. See [P1 verification and usage](docs/P1-STATUS.md). P2 implementation covers scheduled sources, advanced policy graphs, grouping, maintenance, recovery, failover, template library, form/visual/JSON builders and rollback. See [P2 status and evidence](docs/P2-STATUS.md). Formal phase acceptance is pending independent concurrent worker/scheduler verification and latest CI.
+P0 foundation is complete and verified. See [installation](docs/INSTALL.md) and [verification status](docs/FOUNDATION-STATUS.md). P1 is complete and verified locally against MariaDB and Redis: event ingestion, versioned adapters, typed routing rules, alert correlation/recovery, durable delivery, Telegram/email/webhook drivers and basic UI/API. See [P1 verification and usage](docs/P1-STATUS.md). P2 implementation covers scheduled sources, advanced policy graphs, grouping, maintenance, recovery, failover, template library, form/visual/JSON builders and rollback. See [P2 status and evidence](docs/P2-STATUS.md). Independent concurrent worker/scheduler verification passed; browser interaction acceptance remains pending.
 
 ## Development documentation
 
@@ -18,7 +18,7 @@ P0 foundation is complete and verified. See [installation](docs/INSTALL.md) and 
 
 Start with `AGENTS.md` and the roadmap before implementing features.
 
-P3 communications are in progress. The initial [outbound channel drivers and gateway contract](docs/CHANNELS.md) add Bale and authenticated HTTPS gateway drivers for SMS, voice call and push. No live provider delivery has been verified.
+P3 supported communications are implemented. The initial [outbound channel drivers and gateway contract](docs/CHANNELS.md) add Bale and authenticated HTTPS gateway drivers for SMS, voice call and push. No live provider delivery has been verified.
 
 [Shared provider instances](docs/PROVIDERS.md) support reusable encrypted bot/gateway credentials, rotation, pause/resume, shared rate limits and an isolated gateway queue.
 
@@ -26,7 +26,7 @@ P3 communications are in progress. The initial [outbound channel drivers and gat
 
 [P3 status](docs/P3-STATUS.md): directory recipients, on-call calendar, explicit verification test sends, signed acknowledgement links, gateway receipts and native Telegram inbound webhooks. Native email/Bale/SMS connectors and remaining provider management are not yet closed.
 
-P4 developer API is in progress. See [scopes and examples](docs/DEVELOPER-API.md) and [initial OpenAPI contract](docs/openapi.json).
+P4 developer API supports 93 documented operations. See [scopes and examples](docs/DEVELOPER-API.md) and [OpenAPI contract](docs/openapi.json).
 
 [Rule simulator](docs/SIMULATOR.md) previews published rule revisions using canonical JSON, source payloads or stored receipts, without sending or writing alert state.
 
@@ -35,3 +35,5 @@ P4 developer API is in progress. See [scopes and examples](docs/DEVELOPER-API.md
 [Operational test evidence](docs/OPERATIONS-TESTS.md) records independent concurrency, a killed worker with unknown-outcome recovery, bounded load measurement and a SQL restore drill.
 
 Simulator supports bounded stateful receipt replay and a separately authorized marked live test to a verified destination (cost unknown until tariffs exist). See docs/SIMULATOR.md.
+
+[P4 status and evidence](docs/P4-STATUS.md): locally verified API, simulator, reporting and operations, with remaining retention/rollup and release acceptance tasks explicitly tracked.

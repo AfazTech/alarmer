@@ -21,11 +21,17 @@ final class DeveloperController
         'events' => ['events:read', 'ingress_events', ['id', 'source_id', 'external_event_id', 'state', 'adapter_revision', 'received_at', 'normalized_at']],
         'rules' => ['rules:read', 'rules', ['id', 'name', 'source_id', 'enabled', 'active_revision', 'created_at', 'updated_at']],
         'destinations' => ['configuration:read', 'destinations', ['id', 'name', 'channel', 'enabled', 'provider_instance_id', 'interval_seconds', 'verified_at']],
-        'providers' => ['configuration:read', 'provider_instances', ['id', 'name', 'channel', 'enabled', 'revision', 'interval_seconds']],
-        'schedules' => ['configuration:read', 'schedules', ['id', 'source_id', 'name', 'kind', 'timezone', 'enabled', 'next_at', 'missed_policy']],
-        'contacts' => ['configuration:read', 'contacts', ['id', 'name', 'require_verified']],
-        'groups' => ['configuration:read', 'contact_groups', ['id', 'name']],
-        'rotations' => ['configuration:read', 'on_call_rotations', ['id', 'name', 'starts_at', 'shift_seconds', 'timezone']],
+        'providers' => ['configuration:read', 'provider_instances', ['id', 'name', 'channel', 'enabled', 'revision', 'interval_seconds', 'managed_key', 'managed_version']],
+        'schedules' => ['configuration:read', 'schedules', ['id', 'source_id', 'name', 'kind', 'timezone', 'enabled', 'next_at', 'missed_policy', 'definition']],
+        'contacts' => ['configuration:read', 'contacts', ['id', 'name', 'require_verified', 'destination_ids']],
+        'groups' => ['configuration:read', 'contact_groups', ['id', 'name', 'contact_ids']],
+        'rotations' => ['configuration:read', 'on_call_rotations', ['id', 'name', 'starts_at', 'shift_seconds', 'timezone', 'contact_ids']],
+        'adapters' => ['configuration:read', 'adapters', ['id', 'name', 'created_at', 'updated_at']],
+        'maintenance' => ['configuration:read', 'maintenance_windows', ['id', 'name', 'starts_at', 'ends_at', 'enabled']],
+        'overrides' => ['configuration:read', 'on_call_overrides', ['id', 'rotation_id', 'contact_id', 'starts_at', 'ends_at']],
+        'deliveries' => ['alerts:read', 'deliveries', ['id', 'alert_id', 'destination_id', 'phase', 'state', 'attempt_count', 'due_at', 'created_at', 'updated_at']],
+        'attempts' => ['alerts:read', 'delivery_attempts', ['id', 'delivery_id', 'number', 'state', 'error_code', 'provider_instance_id', 'provider_revision', 'started_at', 'finished_at', 'receipt_state', 'receipt_at']],
+        'api-keys' => ['keys:manage', 'api_keys', ['id', 'name', 'user_id', 'scopes', 'expires_at', 'revoked_at', 'created_at']],
         'templates' => ['configuration:read', 'templates', ['id', 'name', 'created_at', 'updated_at']],
     ];
 
@@ -87,7 +93,7 @@ final class DeveloperController
             DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
             $actor = $this->keys->authorize($request->bearerToken(), $workspace, 'rules:write');
             $data = $request->validate(['name' => 'required|string|max:100', 'definition' => 'required|array', 'rule_id' => 'nullable|string|size:26']);
-            $id = app(Rules::class)->publish($actor, $workspace, $data['name'], json_encode($data['definition'], JSON_THROW_ON_ERROR), $data['rule_id'] ?? null);
+            $id = app(Rules::class)->publish($actor, $workspace, $data['name'], JsonFields::object($request, 'definition'), $data['rule_id'] ?? null);
             $row = DB::table('rules')->where('workspace_id', $workspace)->where('id', $id)->first(['id', 'name', 'active_revision', 'enabled']);
 
             return $this->response(['data' => $row], 201);

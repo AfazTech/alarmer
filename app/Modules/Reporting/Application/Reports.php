@@ -16,7 +16,7 @@ final class Reports
     public const DATASETS = [
         'alerts' => ['alerts', 'created_at', ['id', 'rule_id', 'state', 'title', 'severity', 'occurrences', 'created_at', 'acknowledged_at', 'resolved_at', 'storm_suppressed']],
         'deliveries' => ['deliveries', 'created_at', ['id', 'alert_id', 'destination_id', 'phase', 'state', 'attempt_count', 'due_at', 'created_at', 'updated_at']],
-        'attempts' => ['delivery_attempts', 'started_at', ['id', 'delivery_id', 'number', 'state', 'error_code', 'provider_instance_id', 'provider_revision', 'started_at', 'finished_at']],
+        'attempts' => ['delivery_attempts', 'started_at', ['id', 'delivery_id', 'number', 'state', 'error_code', 'provider_instance_id', 'provider_revision', 'started_at', 'finished_at', 'receipt_state', 'receipt_at']],
         'audit' => ['audit_logs', 'created_at', ['id', 'actor_id', 'action', 'created_at']],
     ];
 
@@ -89,6 +89,7 @@ final class Reports
             'from' => $from->toDateString(), 'to' => $to->copy()->subDay()->toDateString(),
             'alerts' => $distribution($alerts, 'state'), 'severities' => $distribution($alerts, 'severity'),
             'deliveries' => $distribution($deliveries, 'state'), 'attempts' => $distribution($attempts, 'state'),
+            'receipts' => $distribution((clone $attempts)->whereNotNull('receipt_state'), 'receipt_state'),
             'storm_suppressed' => (clone $alerts)->where('storm_suppressed', true)->count(),
             'mtta' => $duration('acknowledged_at'), 'mttr' => $duration('resolved_at'),
             'channels' => $channels, 'providers' => $providers, 'provider_rows_limited_to' => 500,
