@@ -51,8 +51,9 @@ final class Preview
         $at = now()->utc();
         $revision = 'canonical:1.0';
         if ($data['mode'] === 'historical') {
-            $receipt = DB::table('ingress_events')->where('workspace_id', $workspace)->where('source_id', $source->id)->where('id', $data['receipt_id'])->first(['canonical', 'adapter_revision', 'received_at']);
+            $receipt = DB::table('ingress_events')->where('workspace_id', $workspace)->where('source_id', $source->id)->where('id', $data['receipt_id'])->first(['canonical', 'adapter_revision', 'received_at', 'content_pruned_at']);
             abort_unless($receipt, 404);
+            abort_if($receipt->content_pruned_at !== null, 410, 'Historical content expired under the workspace retention policy.');
             $event = CanonicalEvent::decode($receipt->canonical);
             $revision = $receipt->adapter_revision;
             $at = Carbon::parse($receipt->received_at, 'UTC');

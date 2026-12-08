@@ -18,7 +18,7 @@ final class DeveloperController
     // message bodies, raw payloads or credentials through inventory endpoints.
     private const INVENTORY = [
         'sources' => ['sources:read', 'sources', ['id', 'name', 'transport', 'enabled', 'created_at', 'updated_at']],
-        'events' => ['events:read', 'ingress_events', ['id', 'source_id', 'external_event_id', 'state', 'adapter_revision', 'received_at', 'normalized_at']],
+        'events' => ['events:read', 'ingress_events', ['id', 'source_id', 'external_event_id', 'state', 'adapter_revision', 'received_at', 'normalized_at', 'content_pruned_at']],
         'rules' => ['rules:read', 'rules', ['id', 'name', 'source_id', 'enabled', 'active_revision', 'created_at', 'updated_at']],
         'destinations' => ['configuration:read', 'destinations', ['id', 'name', 'channel', 'enabled', 'provider_instance_id', 'interval_seconds', 'verified_at']],
         'providers' => ['configuration:read', 'provider_instances', ['id', 'name', 'channel', 'enabled', 'revision', 'interval_seconds', 'managed_key', 'managed_version']],

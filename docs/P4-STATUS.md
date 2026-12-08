@@ -1,22 +1,23 @@
 # P4 implementation and verification
 
-2026-12-08. Latest management API and reporting improvements follow commits 6ade410 (read/write developer API), 4971e0d (dry preview), eb39e90 (reports, retention, health), 1108406 (independent concurrency, crash and SQL restore), and 74dfcac (bounded replay and authorized live test). All changes are intended for main, no production deployment.
+2026-12-08: all five roadmap implementation items and local acceptance passed. Direct main commits. No production deployment or actual provider delivery.
 
-- Developer API: 93 documented operations; 17 scopes; read/write separation, tenant and role authorization, delegation scope/lifetime ceiling, immutable revisions, explicit idempotent enabled-state actions and stable error codes. Contract test checks route/method and scopes/security schemes; it is not exhaustive response schema validation. Direct CSV export/calendar and local account setup remain UI/CLI-only.
-- Simulator: dry-run preview, bounded replay up to 20 receipts, one explicitly authorized marked live test to a verified destination; tested with fakes, zero unauthorized sends and no external sends in testing. Pricing deferred to P5.
-- Reporting: dashboard, history, CSV, audit metadata, MTTA/MTTR, provider/channel/receipt outcomes and reversible configuration of irreversible raw-payload pruning. Only normalized original raw payloads are pruned. Full canonical/history retention and persisted rollups remain open; do not silently delete historical identity, accounting or replay data.
-- Operations: documented deployment, backup/restore, scaling and incidents; authenticated dead-man check, local metrics; verified SQL import counts; isolated Nginx/PHP-FPM loopback HTTP smoke.
-- Reliability/security: real independent processes and Redis, killed worker classified unknown without resend, bounded direct and HTTP load, isolation/authentication/SSRF/secret redaction/replay regression tests.
+- API: 97 documented operations, 18 scopes, scoped authorization, delegation bounds, immutable revisions, idempotent enabled-state actions and stable error codes. Contract checks methods and scopes, not exhaustive response schema validation. Direct CSV export/calendar and local account setup remain UI/CLI-only.
+- Simulator: dry-run, replay up to 20 receipts, explicitly authorized marked live test to one verified destination. Tested with fakes; no external sends. Pricing deferred to P5.
+- Reports: dashboard, cursor history, CSV, audit, MTTA/MTTR, provider/channel/receipt outcomes, independent opt-in raw and completed-history retention, persisted daily UTC snapshots. Redaction preserves IDs, hashes, correlation, deduplication, timings, state, receipts and audit metadata. Old historical payload preview/replay returns 410. Active alerts and pending deliveries/decisions protected. Snapshots represent creation cohort state at generation time.
+- Operations: deployment, backup/restore, scaling and incident runbook, authenticated dead-man check, local metrics, verified SQL import counts, isolated Nginx/PHP-FPM loopback HTTP smoke.
+- Reliability/security: real independent processes and Redis, killed worker classified unknown without resend, bounded direct and HTTP loads, isolation/authentication/SSRF/secret redaction/replay tests. Chromium verified sign-in, destination creation, form/visual/JSON graph round trip and publish, dry run, explicit live-send confirmation guard, retention enable/disable, report snapshot and logout. DB confirmed one rule, one rollup, no probes/deliveries and retention disabled.
 
-## Final local evidence
+## Local evidence
 
-vendor/bin/phpunit -c phpunit.mariadb.xml: 64 tests / 1410 assertions, zero failures or skips.
-composer lint: 149 files passed; composer analyse: 130 files, no errors; npm run typecheck and npm run build passed; git diff --check passed.
-Management API targeted: 75 assertions; OpenAPI route/scope contract: 367 assertions.
-HTTP smoke: 100 accepted and normalized events, zero external deliveries, 116.4 HTTP accepts/s at concurrency 4, p50 31.0 ms and p95 50.2 ms.
-Earlier P4 CI runs: 48027140097, 48027657362 and 48028721460 completed successfully.
-Latest commit CI not yet verified.
+Before final browser-driven web throttle prefix fix: MariaDB/Redis PHPUnit: 65 tests / 1483 assertions, zero failures or skips; Pint 152 files; Larastan 133 files, no errors; TypeScript, Vite build and diff check passed. Final web route prefix change passed targeted Pint and actual HTTP/browser smoke. Rollup refresh, simulator live and replay each have independent five-per-minute web throttle buckets.
+Final HTTP/browser run: 100 accepted and normalized events, zero external deliveries; concurrency 4, 145.5 accepts/s, p50 25.4 ms, p95 40.1 ms. Bounded local measurement, not sustained production capacity.
+Earlier P4 commits: 6ade410, 4971e0d, eb39e90, 1108406, 74dfcac, 2505afb. GitHub CI run 48031495745 passed for 2505afb; final revision CI pending.
 
-## Outstanding acceptance
+## Reproduce browser smoke
 
-P4 is not formally closed. Full canonical/history retention and persisted report rollups, browser interaction tests, sustained load/saturation and release security assessment remain open. Actual production TLS/cutover, encrypted-secret restore, and live external provider qualification require separately authorized staging and suitable credentials. No billing/credits claims before P5. See ROADMAP.md and the individual evidence documents.
+Fresh disposable alarmer_test MariaDB database and private Redis Unix socket, non-root, no .env, APP_ENV=testing, DB_CONNECTION=mysql, DB_SOCKET and REDIS_HOST private sockets, isolated REDIS_PREFIX, test APP_KEY, ALARMER_HTTP_SMOKE=1. Build Vue assets. Install Playwright 1.65.2 and Chromium headless shell into disposable directory outside app, including required OS libraries. Set ALARMER_BROWSER_TEST=1, ALARMER_PLAYWRIGHT_MODULE to absolute playwright/index.mjs and PLAYWRIGHT_BROWSERS_PATH to browser directory. Run bash tests/Integration/http-smoke.sh. Loopback only, external browser requests blocked, no Queue live test click. Never run on production data.
+
+## Production qualification outstanding
+
+Sustained load/saturation, independent release security assessment, actual production TLS/cutover, encrypted-secret restoration and real external provider qualification require separately authorized staging and suitable credentials. Retention minimizes content rather than erasing all personal data; account deletion and billing belong to P5. P4 completion is not approval for public access or deployment.

@@ -31,3 +31,7 @@ Example channel definitions: telegram = "[{{ event.severity }}] {{ event.title }
 ## Follow-up verification (2026-12-08)
 
 Independent simultaneous scheduler, outbox, ingestion worker, policy relay, delivery relay/worker and expiry execution passed on MariaDB/Redis. See [operational evidence](OPERATIONS-TESTS.md). The earlier missing independent-process check is now verified. Browser interaction testing remains open; CI for the harness is pending.
+
+## Browser acceptance follow-up (2026-12-08)
+
+P4 Chromium smoke verified actual form/visual/JSON graph round trip, edit, publish, and dry run. Together with independent scheduler/worker checks, the P2 local gate is passed. See [P4 evidence](P4-STATUS.md).

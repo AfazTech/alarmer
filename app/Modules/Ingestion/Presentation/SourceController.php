@@ -33,7 +33,7 @@ final class SourceController
     public function event(Request $request, string $workspace, string $event): InertiaResponse
     {
         abort_unless($this->access->role($request->user(), $workspace), 403);
-        $receipt = DB::table('ingress_events')->where('workspace_id', $workspace)->where('id', $event)->select('id', 'source_id', 'external_event_id', 'state', 'adapter_revision', 'received_at', 'normalized_at')->first();
+        $receipt = DB::table('ingress_events')->where('workspace_id', $workspace)->where('id', $event)->select('id', 'source_id', 'external_event_id', 'state', 'adapter_revision', 'received_at', 'normalized_at', 'content_pruned_at')->first();
         abort_unless($receipt, 404);
         $evaluations = DB::table('rule_evaluations as e')->join('rules as r', function ($join): void {
             $join->on('r.workspace_id', '=', 'e.workspace_id')->on('r.id', '=', 'e.rule_id');

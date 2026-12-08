@@ -47,6 +47,7 @@ worker_processes 1;
 daemon off;
 events { worker_connections 128; }
 http {
+  include /etc/nginx/mime.types;
   access_log off;
   client_body_temp_path $d/client;
   proxy_temp_path $d/proxy;
@@ -115,3 +116,13 @@ require "vendor/autoload.php"; $app=require "bootstrap/app.php"; $app->make(Illu
 if (Illuminate\Support\Facades\DB::table("ingress_events")->where("state","normalized")->count()!==100 || Illuminate\Support\Facades\DB::table("deliveries")->exists()) throw new RuntimeException("HTTP smoke fixture counts mismatch");
 echo "HTTP_SMOKE_OK: 100 normalized events, zero external deliveries\n";
 '
+
+if [[ "${ALARMER_BROWSER_TEST:-0}" == 1 ]]; then
+  php artisan cache:clear >/dev/null
+  node tests/Integration/browser-smoke.mjs "$d/fixture.json"
+  php -r '
+  require "vendor/autoload.php"; $app=require "bootstrap/app.php"; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+  if (Illuminate\Support\Facades\DB::table("rules")->count()!==1 || Illuminate\Support\Facades\DB::table("destination_probes")->exists() || Illuminate\Support\Facades\DB::table("deliveries")->exists() || Illuminate\Support\Facades\DB::table("content_retention_settings")->exists() || Illuminate\Support\Facades\DB::table("report_rollups")->count()!==1) throw new RuntimeException("Browser fixture counts mismatch");
+  echo "BROWSER_STATE_OK: one rule, one rollup, no probes or deliveries, retention disabled\n";
+  '
+fi

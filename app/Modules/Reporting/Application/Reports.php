@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 final class Reports
 {
     public const DATASETS = [
-        'alerts' => ['alerts', 'created_at', ['id', 'rule_id', 'state', 'title', 'severity', 'occurrences', 'created_at', 'acknowledged_at', 'resolved_at', 'storm_suppressed']],
+        'alerts' => ['alerts', 'created_at', ['id', 'rule_id', 'state', 'title', 'severity', 'occurrences', 'created_at', 'acknowledged_at', 'resolved_at', 'storm_suppressed', 'content_pruned_at']],
         'deliveries' => ['deliveries', 'created_at', ['id', 'alert_id', 'destination_id', 'phase', 'state', 'attempt_count', 'due_at', 'created_at', 'updated_at']],
         'attempts' => ['delivery_attempts', 'started_at', ['id', 'delivery_id', 'number', 'state', 'error_code', 'provider_instance_id', 'provider_revision', 'started_at', 'finished_at', 'receipt_state', 'receipt_at']],
         'audit' => ['audit_logs', 'created_at', ['id', 'actor_id', 'action', 'created_at']],

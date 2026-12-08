@@ -7,7 +7,9 @@ use App\Modules\Delivery\Application\DestinationProbes;
 use App\Modules\Identity\Application\InitializeOwner;
 use App\Modules\Ingestion\Application\OutboxRelay;
 use App\Modules\Operations\Application\Health;
+use App\Modules\Reporting\Application\ContentRetention;
 use App\Modules\Reporting\Application\Retention;
+use App\Modules\Reporting\Application\Rollups;
 use App\Modules\Rules\Application\PolicyRelay;
 use App\Modules\Scheduling\Application\ScheduleRelay;
 use Illuminate\Support\Facades\Artisan;
@@ -102,6 +104,8 @@ Schedule::call(function (): void {
 })->name('alarmer:probe-relay')->everyTenSeconds();
 
 Schedule::call(fn () => app(Retention::class)->run())->name('alarmer:raw-retention')->hourly()->withoutOverlapping();
+Schedule::call(fn () => app(ContentRetention::class)->run())->name('alarmer:content-retention')->hourly()->withoutOverlapping();
+Schedule::call(fn () => app(Rollups::class)->daily())->name('alarmer:report-rollups')->dailyAt('00:15')->timezone('UTC')->withoutOverlapping();
 
 Artisan::command('alarmer:health', function (): int {
     $data = app(Health::class)->metrics();

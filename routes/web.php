@@ -36,10 +36,12 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/workspaces/{workspace}/reports', [ReportController::class, 'index'])->name('reports.index');
     Route::get('/workspaces/{workspace}/reports/export/{dataset}', [ReportController::class, 'export'])->whereIn('dataset', ['alerts', 'deliveries', 'attempts', 'audit'])->middleware('throttle:10,1');
     Route::post('/workspaces/{workspace}/retention', [ReportController::class, 'configure'])->middleware('throttle:10,1');
+    Route::post('/workspaces/{workspace}/retention/content', [ReportController::class, 'configureContent'])->middleware('throttle:10,1');
+    Route::post('/workspaces/{workspace}/reports/rollups', [ReportController::class, 'refresh'])->middleware('throttle:5,1,reports-rollups');
     Route::get('/workspaces/{workspace}/simulator', [SimulatorController::class, 'index'])->name('simulator.index');
-    Route::post('/workspaces/{workspace}/simulator/live', [SimulatorController::class, 'live'])->middleware('throttle:5,1');
+    Route::post('/workspaces/{workspace}/simulator/live', [SimulatorController::class, 'live'])->middleware('throttle:5,1,simulator-live');
     Route::get('/workspaces/{workspace}/simulator/live/{id}', [SimulatorController::class, 'liveStatus'])->middleware('throttle:30,1');
-    Route::post('/workspaces/{workspace}/simulator/replay', [SimulatorController::class, 'replay'])->middleware('throttle:5,1');
+    Route::post('/workspaces/{workspace}/simulator/replay', [SimulatorController::class, 'replay'])->middleware('throttle:5,1,simulator-replay');
     Route::post('/workspaces/{workspace}/simulator', [SimulatorController::class, 'run'])->middleware('throttle:10,1');
     Route::get('/workspaces/{workspace}/schedules', [ScheduleController::class, 'index'])->name('schedules.index');
     Route::post('/workspaces/{workspace}/schedules', [ScheduleController::class, 'store'])->middleware('throttle:30,1');

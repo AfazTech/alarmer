@@ -143,7 +143,7 @@ final class AlertController
 
     private function alerts(string $workspace, ?string $state)
     {
-        return DB::table('alerts')->where('workspace_id', $workspace)->when($state, fn ($q) => $q->where('state', $state))->select('id', 'rule_id', 'rule_version_id', 'title', 'severity', 'state', 'occurrences', 'created_at', 'resolved_at', 'acknowledged_at', 'acknowledged_by', 'silenced_until', 'expires_at', 'expired_at', 'storm_suppressed', 'group_id')->orderByDesc('id');
+        return DB::table('alerts')->where('workspace_id', $workspace)->when($state, fn ($q) => $q->where('state', $state))->select('id', 'rule_id', 'rule_version_id', 'title', 'severity', 'state', 'occurrences', 'created_at', 'resolved_at', 'acknowledged_at', 'acknowledged_by', 'silenced_until', 'expires_at', 'expired_at', 'storm_suppressed', 'group_id', 'content_pruned_at')->orderByDesc('id');
     }
 
     private function detail(string $workspace, string $id): array

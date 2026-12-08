@@ -39,3 +39,5 @@ From a canonical/source dry preview, choose one eligible non-truncated projected
 Targeted test: 45 assertions, verifying opening/dedup/recovery/stale/reopen, cancellation, no dry-run writes/sends, explicit confirmations, verified destination, preview hash, separate scope, rate limit, fake queued live test and status. Full MariaDB/Redis evidence follows.
 
 Final MariaDB + Redis: 62 tests / 962 assertions, zero skips or failures. Pint 145 files, Larastan, TypeScript, Vite build and diff check passed. No external sends or production deployment.
+
+Historical preview and replay reject receipts whose canonical content was removed by explicit workspace retention (HTTP 410 content_expired). Receipt metadata and deduplication are preserved. No fabricated replay input.

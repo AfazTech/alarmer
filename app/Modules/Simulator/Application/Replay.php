@@ -28,8 +28,9 @@ final class Replay
         $version = DB::table('rule_versions')->where('workspace_id', $workspace)->where('rule_id', $rule->id)->where('revision', $data['revision'] ?? $rule->active_revision)->first();
         abort_unless($version, 404);
         $definition = json_decode($version->definition, true, flags: JSON_THROW_ON_ERROR);
-        $rows = DB::table('ingress_events')->where('workspace_id', $workspace)->where('source_id', $rule->source_id)->whereIn('id', $data['receipt_ids'])->orderBy('received_at')->orderBy('id')->get(['id', 'canonical', 'received_at', 'adapter_revision']);
+        $rows = DB::table('ingress_events')->where('workspace_id', $workspace)->where('source_id', $rule->source_id)->whereIn('id', $data['receipt_ids'])->orderBy('received_at')->orderBy('id')->get(['id', 'canonical', 'received_at', 'adapter_revision', 'content_pruned_at']);
         abort_unless($rows->count() === count($data['receipt_ids']), 404, 'One or more receipts are unavailable for this source.');
+        abort_if($rows->contains(fn ($row) => $row->content_pruned_at !== null), 410, 'One or more historical receipts expired under the workspace retention policy.');
         $identities = [];
         $generations = [];
         $trace = [];

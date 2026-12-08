@@ -23,7 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
             $status = $response->getStatusCode();
             $code = match ($status) {
                 400 => 'bad_request', 401 => 'unauthenticated', 403 => 'forbidden', 404 => 'not_found',
-                405 => 'method_not_allowed', 409 => 'conflict', 413 => 'payload_too_large', 415 => 'unsupported_media_type',
+                405 => 'method_not_allowed', 409 => 'conflict', 410 => 'content_expired', 413 => 'payload_too_large', 415 => 'unsupported_media_type',
                 422 => 'validation_failed', 429 => 'rate_limited', 503 => 'unavailable', default => $status >= 500 ? 'internal_error' : 'request_rejected',
             };
             $data = json_decode((string) $response->getContent(), true);
