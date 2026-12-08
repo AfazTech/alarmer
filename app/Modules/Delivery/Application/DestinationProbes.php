@@ -29,7 +29,7 @@ final class DestinationProbes
             abort_if((clone $recent)->where('destination_id', $row->id)->exists() || $recent->count() >= 20, 429);
             $id = (string) Str::ulid();
             $code = str_pad((string) random_int(0, 99999999), 8, '0', STR_PAD_LEFT);
-            DB::table('destination_probes')->where('workspace_id', $workspace)->where('destination_id', $row->id)->whereIn('state', ['queued', 'accepted'])->update(['state' => 'superseded', 'challenge_encrypted' => null, 'challenge_hash' => null, 'lease_until' => null, 'updated_at' => now()]);
+            DB::table('destination_probes')->where('workspace_id', $workspace)->where('destination_id', $row->id)->where('purpose', 'verification')->whereIn('state', ['queued', 'accepted'])->update(['state' => 'superseded', 'challenge_encrypted' => null, 'simulation_encrypted' => null, 'challenge_hash' => null, 'lease_until' => null, 'updated_at' => now()]);
             DB::table('destination_probes')->insert(['id' => $id, 'workspace_id' => $workspace, 'destination_id' => $row->id, 'state' => 'queued', 'challenge_encrypted' => Crypt::encryptString($code), 'challenge_hash' => self::hash($id, $code), 'expires_at' => now()->addMinutes(10), 'created_at' => now(), 'updated_at' => now()]);
             $this->audit->record($workspace, $actor->id, 'destination.probe_requested', ['destination_id' => $row->id, 'probe_id' => $id]);
 
@@ -37,10 +37,43 @@ final class DestinationProbes
         }, 3);
     }
 
+    public function issueSimulation(User $actor, string $workspace, string $destination, string $rule, int $revision, array $preview): string
+    {
+        return DB::transaction(function () use ($actor, $workspace, $destination, $rule, $revision, $preview): string {
+            DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
+            $this->access->authorize($actor, $workspace);
+            $row = DB::table('destinations')->where('workspace_id', $workspace)->where('id', $destination)->first();
+            abort_unless($row && $row->enabled && $row->verified_at, 422, 'An enabled verified destination is required.');
+            $instance = $row->provider_instance_id ? DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $row->provider_instance_id)->first() : null;
+            abort_if($row->provider_instance_id && (! $instance || ! $instance->enabled || ! ManagedProfiles::active($instance)), 422, 'Provider unavailable.');
+            abort_unless((string) $instance?->revision === (string) $row->verified_provider_revision, 422, 'Verify the current provider revision first.');
+            $recent = DB::table('destination_probes')->where('workspace_id', $workspace)->where('created_at', '>', now()->subMinute());
+            abort_if((clone $recent)->where('destination_id', $row->id)->exists() || $recent->count() >= 20, 429);
+            $id = (string) Str::ulid();
+            $payload = ['alert_id' => 'simulation-'.$id, 'event' => ['title' => 'Alarmer simulation test', 'severity' => 'info', 'message' => 'Explicitly authorized rule test']];
+            if ($row->channel === 'webhook') {
+                $payload['rendered'] = ['json' => ['simulation' => true, 'test_id' => $id, 'preview' => $preview]];
+            } else {
+                abort_unless(is_string($preview['body'] ?? null), 422, 'Rendered body is unavailable.');
+                $body = "[ALARMER TEST]\n".$preview['body'];
+                $limit = app(ChannelRegistry::class)->capabilities()[$row->channel]['max_body'] ?? 0;
+                abort_if(mb_strlen($body) > $limit, 422, 'Test marker plus body exceeds channel limit.');
+                $payload['rendered'] = ['body' => $body];
+                if ($row->channel === 'email') {
+                    $payload['rendered']['subject'] = '[ALARMER TEST] '.mb_substr($preview['subject'] ?? 'Rule preview', 0, 180);
+                }
+            }
+            DB::table('destination_probes')->insert(['id' => $id, 'workspace_id' => $workspace, 'destination_id' => $row->id, 'purpose' => 'simulation', 'state' => 'queued', 'simulation_encrypted' => Crypt::encryptString(json_encode($payload, JSON_THROW_ON_ERROR)), 'expected_provider_id' => $instance?->id, 'provider_revision' => $instance?->revision, 'expires_at' => now()->addMinutes(10), 'created_at' => now(), 'updated_at' => now()]);
+            $this->audit->record($workspace, $actor->id, 'simulation.live_requested', ['test_id' => $id, 'rule_id' => $rule, 'revision' => $revision, 'destination_id' => $row->id]);
+
+            return $id;
+        }, 3);
+    }
+
     public function relay(): int
     {
-        DB::table('destination_probes')->whereIn('state', ['queued', 'accepted'])->where('expires_at', '<=', now())->update(['state' => 'expired', 'challenge_encrypted' => null, 'challenge_hash' => null, 'lease_until' => null, 'updated_at' => now()]);
-        DB::table('destination_probes')->where('state', 'sending')->where('lease_until', '<=', now())->update(['state' => 'unknown', 'challenge_encrypted' => null, 'challenge_hash' => null, 'lease_until' => null, 'updated_at' => now()]);
+        DB::table('destination_probes')->where(fn ($q) => $q->where('state', 'queued')->orWhere(fn ($v) => $v->where('state', 'accepted')->where('purpose', 'verification')))->where('expires_at', '<=', now())->update(['state' => 'expired', 'challenge_encrypted' => null, 'simulation_encrypted' => null, 'challenge_hash' => null, 'lease_until' => null, 'updated_at' => now()]);
+        DB::table('destination_probes')->where('state', 'sending')->where('lease_until', '<=', now())->update(['state' => 'unknown', 'challenge_encrypted' => null, 'simulation_encrypted' => null, 'challenge_hash' => null, 'lease_until' => null, 'updated_at' => now()]);
         $rows = DB::table('destination_probes')->where('state', 'queued')->where('expires_at', '>', now())->where(fn ($q) => $q->whereNull('lease_until')->orWhere('lease_until', '<=', now()))->orderBy('created_at')->limit(50)->get();
         $count = 0;
         foreach ($rows as $row) {
@@ -74,6 +107,11 @@ final class DestinationProbes
 
                 return null;
             }
+            if ($probe->purpose === 'simulation' && (! $destination->verified_at || (string) $destination->verified_provider_revision !== (string) $instance?->revision || (string) $probe->provider_revision !== (string) $instance?->revision || (string) $probe->expected_provider_id !== (string) $instance?->id)) {
+                $this->finish($workspace, $id, 'permanent_failure', 'queued');
+
+                return null;
+            }
             $next = now();
             foreach ([$destination->next_send_at, $instance?->next_send_at] as $at) {
                 if ($at && Carbon::parse($at)->gt($next)) {
@@ -90,7 +128,9 @@ final class DestinationProbes
                 if ($instance) {
                     $config = ProviderInstances::decrypt($instance) + $config;
                 }
-                $code = Crypt::decryptString($probe->challenge_encrypted);
+                $payload = $probe->purpose === 'simulation'
+                    ? json_decode(Crypt::decryptString($probe->simulation_encrypted), true, flags: JSON_THROW_ON_ERROR)
+                    : ['alert_id' => 'test-'.$id, 'event' => ['title' => 'Alarmer verification test', 'severity' => 'info', 'message' => 'Verification code: '.Crypt::decryptString($probe->challenge_encrypted)]];
             } catch (Throwable) {
                 $this->finish($workspace, $id, 'permanent_failure', 'queued');
 
@@ -105,16 +145,16 @@ final class DestinationProbes
             if ($instance) {
                 DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $instance->id)->update(['next_send_at' => now()->addSeconds($instance->interval_seconds)]);
             }
-            DB::table('destination_probes')->where('workspace_id', $workspace)->where('id', $id)->update(['state' => 'sending', 'provider_revision' => $instance?->revision, 'challenge_encrypted' => null, 'lease_until' => now()->addSeconds(120), 'updated_at' => now()]);
+            DB::table('destination_probes')->where('workspace_id', $workspace)->where('id', $id)->update(['state' => 'sending', 'provider_revision' => $instance?->revision, 'challenge_encrypted' => null, 'simulation_encrypted' => null, 'lease_until' => now()->addSeconds(120), 'updated_at' => now()]);
 
-            return [$destination->channel, $config, $code];
+            return [$destination->channel, $config, $payload];
         }, 3);
         if (! $claim) {
             return;
         }
-        [$channel, $config, $code] = $claim;
+        [$channel, $config, $payload] = $claim;
         try {
-            $outcome = $this->provider->send($channel, $config, ['alert_id' => 'test-'.$id, 'event' => ['title' => 'Alarmer verification test', 'severity' => 'info', 'message' => 'Verification code: '.$code]], 'probe:'.$id);
+            $outcome = $this->provider->send($channel, $config, $payload, 'probe:'.$id);
         } catch (Throwable) {
             $outcome = new Outcome('unknown');
         }
@@ -123,7 +163,7 @@ final class DestinationProbes
 
     private function finish(string $workspace, string $id, string $state, string $expected): void
     {
-        DB::table('destination_probes')->where('workspace_id', $workspace)->where('id', $id)->where('state', $expected)->update(['state' => $state, 'lease_until' => null, 'challenge_encrypted' => null, ...($state === 'accepted' ? [] : ['challenge_hash' => null]), 'updated_at' => now()]);
+        DB::table('destination_probes')->where('workspace_id', $workspace)->where('id', $id)->where('state', $expected)->update(['state' => $state, 'lease_until' => null, 'challenge_encrypted' => null, 'simulation_encrypted' => null, ...($state === 'accepted' ? [] : ['challenge_hash' => null]), 'updated_at' => now()]);
     }
 
     public function confirm(User $actor, string $workspace, string $destination, string $code): bool
@@ -133,7 +173,7 @@ final class DestinationProbes
             $this->access->authorize($actor, $workspace);
             $row = DB::table('destinations')->where('workspace_id', $workspace)->where('id', $destination)->first();
             abort_unless($row && $row->enabled, 404);
-            $probe = DB::table('destination_probes')->where('workspace_id', $workspace)->where('destination_id', $row->id)->orderByDesc('created_at')->orderByDesc('id')->lockForUpdate()->first();
+            $probe = DB::table('destination_probes')->where('workspace_id', $workspace)->where('destination_id', $row->id)->where('purpose', 'verification')->orderByDesc('created_at')->orderByDesc('id')->lockForUpdate()->first();
             abort_unless($probe && $probe->state === 'accepted' && Carbon::parse($probe->expires_at)->gt(now()) && $probe->failed_checks < 5, 422, 'No active verification challenge.');
             $instance = $row->provider_instance_id ? DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $row->provider_instance_id)->first() : null;
             abort_if($row->provider_instance_id && (! $instance || ! $instance->enabled || ! ManagedProfiles::active($instance)), 409, 'Provider disabled.');

@@ -54,7 +54,7 @@ final class Destinations
             $stored = json_decode(Crypt::decryptString($row->configuration), true, flags: JSON_THROW_ON_ERROR);
             $config = $this->channels->configuration($row->channel, ProviderInstances::decrypt($instance) + ['target' => $stored['target'] ?? '']);
             DB::table('destinations')->where('workspace_id', $workspace)->where('id', $row->id)->update(['provider_instance_id' => $instance->id, 'configuration' => Crypt::encryptString(json_encode(['target' => $config['target']], JSON_THROW_ON_ERROR)), 'verified_at' => null, 'verified_provider_revision' => null, 'updated_at' => now()]);
-            DB::table('destination_probes')->where('workspace_id', $workspace)->where('destination_id', $row->id)->whereIn('state', ['queued', 'sending', 'accepted'])->update(['state' => 'superseded', 'challenge_encrypted' => null, 'challenge_hash' => null, 'lease_until' => null, 'updated_at' => now()]);
+            DB::table('destination_probes')->where('workspace_id', $workspace)->where('destination_id', $row->id)->whereIn('state', ['queued', 'sending', 'accepted'])->update(['state' => 'superseded', 'challenge_encrypted' => null, 'simulation_encrypted' => null, 'challenge_hash' => null, 'lease_until' => null, 'updated_at' => now()]);
             $this->audit->record($workspace, $actor->id, 'destination.provider_assigned', ['destination_id' => $row->id, 'provider_id' => $instance->id]);
         }, 3);
     }

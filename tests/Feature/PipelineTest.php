@@ -171,6 +171,59 @@ class PipelineTest extends TestCase
         $this->assertCount(0, $fake->calls);
     }
 
+    public function test_stateful_sandbox_replay_and_authorized_live_test(): void
+    {
+        [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $definition['nodes'] = [['id' => 'delay', 'kind' => 'delay', 'seconds' => 60, 'next' => 'notify'], ['id' => 'notify', 'kind' => 'notification', 'destinations' => [$destination], 'next' => 'end', 'template' => ['webhook' => '{"title": {{json event.title}}}']], ['id' => 'end', 'kind' => 'finish']];
+        $definition['entry'] = 'delay';
+        app(Rules::class)->publish($owner, $workspace->id, 'Replay', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->freezeSecond();
+        $this->event($source, 'first', '2026-12-08T10:00:00Z');
+        $this->travel(1)->seconds();
+        $this->event($source, 'repeat', '2026-12-08T10:00:01Z');
+        $this->travel(1)->seconds();
+        $this->event($source, 'recovery', '2026-12-08T10:00:02Z', 'recovery');
+        $this->travel(1)->seconds();
+        $this->event($source, 'stale', '2026-12-08T10:00:01Z');
+        $this->travel(1)->seconds();
+        $this->event($source, 'reopen', '2026-12-08T10:00:04Z');
+        $ids = DB::table('ingress_events')->orderBy('received_at')->orderBy('id')->pluck('id')->all();
+        $path = '/workspaces/'.$workspace->id.'/simulator';
+        $this->actingAs($owner)->postJson($path.'/replay', ['rule_id' => $rule, 'receipt_ids' => array_reverse($ids)])->assertOk()->assertJsonPath('data.trace.0.outcome', 'opened')->assertJsonPath('data.trace.1.outcome', 'deduplicated')->assertJsonPath('data.trace.2.outcome', 'resolved')->assertJsonPath('data.trace.3.outcome', 'stale')->assertJsonPath('data.trace.4.outcome', 'opened')->assertJsonPath('data.generations.0.occurrences', 2)->assertJsonPath('data.generations.0.state', 'resolved')->assertJsonPath('data.generations.0.steps.0.outcome', 'cancelled_on_resolved')->assertJsonPath('data.generations.1.state', 'active')->assertJsonPath('data.external_sends', 0);
+        $this->assertDatabaseCount('alerts', 2);
+        $this->assertDatabaseCount('deliveries', 2);
+        $this->assertCount(0, $fake->calls);
+        $this->assertDatabaseCount('destination_probes', 0);
+        $event = ['schema_version' => '1.0', 'event_id' => 'simulation-1', 'external_alert_id' => 'bgp-edge-1', 'type' => 'network.bgp', 'title' => 'BGP down', 'status' => 'firing', 'occurred_at' => '2026-12-08T10:00:00Z', 'severity' => 'critical', 'metadata' => ['peer_asn' => 65001]];
+        $input = ['mode' => 'canonical', 'rule_id' => $rule, 'revision' => 2, 'payload' => json_encode($event, JSON_THROW_ON_ERROR)];
+        $step = $this->postJson($path, $input)->assertOk()->json('data.steps.0');
+        $live = $input + ['destination_id' => $destination, 'step_key' => $step['key'], 'preview_sha256' => $step['preview_sha256']];
+        $this->postJson($path.'/live', $live)->assertUnprocessable();
+        $live += ['confirm_send' => true, 'confirm_cost_unknown' => true];
+        $this->postJson($path.'/live', $live)->assertUnprocessable();
+        DB::table('destinations')->where('id', $destination)->update(['verified_at' => now()]);
+        $this->postJson($path.'/live', array_replace($live, ['preview_sha256' => str_repeat('a', 64)]))->assertConflict();
+        $this->travel(61)->seconds();
+        $keys = app(ApiKeys::class);
+        $key = $keys->issue($owner, $workspace->id, 'Dry only', 1, ['simulator:run']);
+        $api = '/api/v1'.$path;
+        $this->withToken($key)->postJson($api.'/live', $live)->assertForbidden();
+        $test = $this->postJson($path.'/live', $live)->assertAccepted()->assertJsonPath('data.maximum_sends', 1)->json('data.id');
+        $this->assertDatabaseHas('destination_probes', ['id' => $test, 'purpose' => 'simulation', 'state' => 'queued']);
+        $this->assertCount(0, $fake->calls);
+        $this->postJson($path.'/live', $live)->assertTooManyRequests();
+        $this->assertSame(1, app(DestinationProbes::class)->relay());
+        $this->assertCount(1, $fake->calls);
+        $this->assertSame(['simulation' => true, 'test_id' => $test, 'preview' => ['title' => 'BGP down']], $fake->calls[0][2]['rendered']['json']);
+        $this->assertDatabaseHas('destination_probes', ['id' => $test, 'state' => 'accepted', 'simulation_encrypted' => null]);
+        $this->getJson($path.'/live/'.$test)->assertOk()->assertJsonPath('data.state', 'accepted');
+        $this->assertSame(0, app(DestinationProbes::class)->relay());
+        $this->assertDatabaseCount('alerts', 2);
+        $this->assertDatabaseCount('deliveries', 2);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'simulation.live_requested']);
+    }
+
     public function test_simulator_projects_branches_without_live_side_effects(): void
     {
         [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();

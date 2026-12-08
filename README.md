@@ -33,3 +33,5 @@ P4 developer API is in progress. See [scopes and examples](docs/DEVELOPER-API.md
 [Reports and retention](docs/REPORTING.md) and [operational runbook](docs/OPERATIONS.md) add workspace analytics, CSV/history, raw retention, scheduler heartbeat and local metrics.
 
 [Operational test evidence](docs/OPERATIONS-TESTS.md) records independent concurrency, a killed worker with unknown-outcome recovery, bounded load measurement and a SQL restore drill.
+
+Simulator supports bounded stateful receipt replay and a separately authorized marked live test to a verified destination (cost unknown until tariffs exist). See docs/SIMULATOR.md.

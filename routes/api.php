@@ -19,6 +19,9 @@ Route::post('/v1/webhooks/{source}', [IngressController::class, 'webhook'])->mid
 
 Route::get('/v1/workspaces/{workspace}/reports', [ReportController::class, 'api'])->middleware('throttle:10,1');
 Route::get('/v1/workspaces/{workspace}/reports/{dataset}', [ReportController::class, 'history'])->whereIn('dataset', ['alerts', 'deliveries', 'attempts', 'audit'])->middleware('throttle:30,1');
+Route::post('/v1/workspaces/{workspace}/simulator/live', [SimulatorController::class, 'apiLive'])->middleware('throttle:5,1');
+Route::get('/v1/workspaces/{workspace}/simulator/live/{id}', [SimulatorController::class, 'apiLiveStatus'])->middleware('throttle:30,1');
+Route::post('/v1/workspaces/{workspace}/simulator/replay', [SimulatorController::class, 'apiReplay'])->middleware('throttle:5,1');
 Route::post('/v1/workspaces/{workspace}/simulator', [SimulatorController::class, 'api'])->middleware('throttle:10,1');
 Route::get('/v1/workspaces/{workspace}/alerts', [AlertController::class, 'apiIndex'])->middleware('throttle:60,1');
 Route::get('/v1/workspaces/{workspace}/alerts/{alert}', [AlertController::class, 'apiShow'])->middleware('throttle:60,1');

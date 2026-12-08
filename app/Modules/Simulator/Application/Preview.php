@@ -66,7 +66,7 @@ final class Preview
         $identity = array_map(fn ($path) => Conditions::value($event, $path), $definition['identity']);
         $match = Conditions::matches($definition['match'], $event);
         $validIdentity = ! array_filter($identity, fn ($value) => ! is_scalar($value) || $value === '');
-        $outcome = ! $validIdentity ? 'missing_identity' : ($event['status'] === 'recovery' ? 'recovery_without_active' : (! $source->enabled ? 'source_disabled' : (! $rule->enabled || ! $match ? 'not_matched' : 'would_open')));
+        $outcome = ! $validIdentity ? 'missing_identity' : ($event['status'] === 'recovery' ? ($definition['resolve']['automatic_recovery'] ? 'recovery_without_active' : 'recovery_disabled') : ((! $source->enabled && $data['mode'] !== 'historical') ? 'source_disabled' : (! $rule->enabled || ! $match ? 'not_matched' : 'would_open')));
         $result = [
             'mode' => 'dry_run', 'input_mode' => $data['mode'], 'rule_id' => $rule->id, 'revision' => $version->revision, 'adapter_revision' => $revision,
             'anchor_at' => $at->toIso8601String(), 'event' => $event, 'outcome' => $outcome,
@@ -155,7 +155,7 @@ final class Preview
                 }
                 // Bound result size even for many destinations/large webhook payloads.
                 $encoded = $preview === null ? null : json_encode($preview, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-                $result['steps'][] = $base + ['destination_id' => $destination->id, 'name' => $destination->name, 'channel' => $destination->channel, 'outcome' => $outcome, 'defer_until' => $defer, 'preview' => $encoded === null ? null : mb_strcut($encoded, 0, 2048), 'preview_truncated' => $encoded !== null && strlen($encoded) > 2048];
+                $result['steps'][] = $base + ['destination_id' => $destination->id, 'name' => $destination->name, 'channel' => $destination->channel, 'outcome' => $outcome, 'defer_until' => $defer, 'preview' => $encoded === null ? null : mb_strcut($encoded, 0, 2048), 'preview_truncated' => $encoded !== null && strlen($encoded) > 2048, 'preview_sha256' => $encoded === null ? null : hash('sha256', $encoded)];
             }
         }
 

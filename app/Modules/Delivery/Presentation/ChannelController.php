@@ -33,7 +33,7 @@ final class ChannelController
             }
             $revision = $destination->provider_instance_id ? DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $destination->provider_instance_id)->value('revision') : null;
             $destination->verified = $destination->configuration_status !== 'provider_paused' && $destination->verified_at !== null && (string) $revision === (string) $destination->verified_provider_revision;
-            $destination->last_probe = DB::table('destination_probes')->where('workspace_id', $workspace)->where('destination_id', $destination->id)->orderByDesc('created_at')->orderByDesc('id')->first(['state', 'expires_at']);
+            $destination->last_probe = DB::table('destination_probes')->where('workspace_id', $workspace)->where('destination_id', $destination->id)->where('purpose', 'verification')->orderByDesc('created_at')->orderByDesc('id')->first(['state', 'expires_at']);
             $destination->last_delivery = $last;
 
             return $destination;
