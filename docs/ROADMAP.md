@@ -35,7 +35,7 @@ Gate: all seven outbound channel contracts tested with fakes; actual provider li
 
 ## P4 — Developer experience and operations
 - [ ] Complete scoped developer API and OpenAPI documentation/examples, pagination and consistent errors. Partial: scoped inventory/detail endpoints, rule revision read/publish, source creation, manual event submission and alert actions, plus initial OpenAPI contract. Full management API parity remains open. See [developer API](DEVELOPER-API.md).
-- [ ] Implement simulator dry run, authorized live test and historical sandbox replay with traces.
+- [ ] Implement simulator dry run, authorized live test and historical sandbox replay with traces. Partial: read-only single-event dry run with source adapter, published rule revision, condition/recipient/timing/render trace and historical receipt projection, plus web/API access. Stateful historical replay and rule-level live test remain open. See [simulator](SIMULATOR.md).
 - [ ] Complete reporting, alert/delivery history, retention, audit, exports and dashboard.
 - [ ] Document deployment, backup/restore, upgrades, worker scaling, metrics, dead-man monitoring and incident procedures.
 - [ ] Run load, crash/recovery, security and isolation tests; document actual capacity limits.

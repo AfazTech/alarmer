@@ -27,3 +27,5 @@ P3 communications are in progress. The initial [outbound channel drivers and gat
 [P3 status](docs/P3-STATUS.md): directory recipients, on-call calendar, explicit verification test sends, signed acknowledgement links, gateway receipts and native Telegram inbound webhooks. Native email/Bale/SMS connectors and remaining provider management are not yet closed.
 
 P4 developer API is in progress. See [scopes and examples](docs/DEVELOPER-API.md) and [initial OpenAPI contract](docs/openapi.json).
+
+[Rule simulator](docs/SIMULATOR.md) previews published rule revisions using canonical JSON, source payloads or stored receipts, without sending or writing alert state.

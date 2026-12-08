@@ -87,6 +87,68 @@ class PipelineTest extends TestCase
         return $provider;
     }
 
+    public function test_simulator_projects_branches_without_live_side_effects(): void
+    {
+        [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $definition['nodes'] = [
+            ['id' => 'notify', 'kind' => 'notification', 'destinations' => [$destination], 'next' => 'wait', 'template' => ['webhook' => '{"title": {{json event.title}}}']],
+            ['id' => 'wait', 'kind' => 'delay', 'seconds' => 60, 'next' => 'check'],
+            ['id' => 'check', 'kind' => 'condition', 'expression' => ['path' => 'alert.acknowledged', 'op' => 'eq', 'value' => false], 'true' => 'escalate', 'false' => 'end'],
+            ['id' => 'escalate', 'kind' => 'notification', 'destinations' => [$destination], 'next' => 'end'],
+            ['id' => 'end', 'kind' => 'finish'],
+        ];
+        app(Rules::class)->publish($owner, $workspace->id, 'Simulator', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $path = '/workspaces/'.$workspace->id.'/simulator';
+        $event = ['schema_version' => '1.0', 'event_id' => 'simulation-1', 'external_alert_id' => 'bgp-edge-1', 'type' => 'network.bgp', 'title' => 'BGP down', 'status' => 'firing', 'occurred_at' => '2026-12-08T10:00:00Z', 'severity' => 'critical', 'metadata' => ['peer_asn' => 65001]];
+        $input = ['mode' => 'canonical', 'rule_id' => $rule, 'payload' => json_encode($event, JSON_THROW_ON_ERROR)];
+        Queue::fake();
+        $this->actingAs($owner)->get($path)->assertOk()->assertSee('Simulator');
+        $this->postJson($path, $input)->assertOk()->assertJsonPath('data.outcome', 'would_open')->assertJsonPath('data.revision', 2)->assertJsonPath('data.match.matched', true)->assertJsonPath('data.decisions.0.outcome', 'true')->assertJsonPath('data.steps.0.preview', '{"title":"BGP down"}')->assertJsonPath('data.steps.1.outcome', 'would_send')->assertJsonPath('data.external_sends', 0)->assertJsonPath('data.estimated_cost', null);
+        $this->postJson($path, $input + ['ack_after_seconds' => 30])->assertOk()->assertJsonPath('data.decisions.0.outcome', 'false')->assertJsonPath('data.steps.1.outcome', 'branch_not_selected');
+        $this->postJson($path, $input + ['silenced_for_seconds' => 120])->assertOk()->assertJsonPath('data.steps.0.outcome', 'would_defer');
+        $this->postJson($path, $input + ['revision' => 1])->assertOk()->assertJsonPath('data.revision', 1)->assertJsonCount(1, 'data.steps');
+        $this->postJson($path, array_replace($input, ['payload' => json_encode(array_replace($event, ['severity' => 'info']))]))->assertOk()->assertJsonPath('data.outcome', 'not_matched')->assertJsonCount(0, 'data.steps');
+        $this->postJson($path, array_replace($input, ['payload' => 'invalid']))->assertUnprocessable();
+        $this->postJson($path, array_replace($input, ['mode' => 'source']))->assertOk()->assertJsonPath('data.adapter_revision', 'native:1.0');
+        $this->assertCount(0, $fake->calls);
+        Queue::assertNothingPushed();
+        foreach (['alerts', 'alert_identities', 'deliveries', 'delivery_attempts', 'policy_decisions', 'ingress_events', 'outbox_messages', 'rule_evaluations', 'alert_groups'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
+        $this->assertDatabaseHas('destinations', ['id' => $destination, 'next_send_at' => null]);
+    }
+
+    public function test_historical_preview_is_scoped_and_does_not_replay_live_ingress(): void
+    {
+        [$owner, $workspace, $source, , , $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $this->event($source, 'historical', '2026-12-08T10:00:00Z');
+        $receipt = DB::table('ingress_events')->first();
+        $input = ['mode' => 'historical', 'rule_id' => $rule, 'receipt_id' => $receipt->id];
+        $api = '/api/v1/workspaces/'.$workspace->id.'/simulator';
+        $keys = app(ApiKeys::class);
+        $read = $keys->issue($owner, $workspace->id, 'Read', 1, ['events:read']);
+        $preview = $keys->issue($owner, $workspace->id, 'Preview', 1, ['simulator:run']);
+        $this->withToken($read)->postJson($api, $input)->assertForbidden();
+        Queue::fake();
+        $this->withToken($preview)->postJson($api, $input)->assertOk()->assertJsonPath('data.input_mode', 'historical')->assertJsonPath('data.outcome', 'would_open')->assertJsonPath('data.event.event_id', 'historical')->assertJsonPath('data.external_sends', 0);
+        $this->assertDatabaseCount('alerts', 1);
+        $this->assertDatabaseCount('ingress_events', 1);
+        $this->assertDatabaseCount('deliveries', 1);
+        $this->assertDatabaseCount('delivery_attempts', 0);
+        $this->assertCount(0, $fake->calls);
+        Queue::assertNothingPushed();
+        $other = Workspace::create(['name' => 'Other']);
+        DB::table('memberships')->insert(['workspace_id' => $other->id, 'user_id' => $owner->id, 'role' => 'owner']);
+        $otherKey = $keys->issue($owner, $other->id, 'Other preview', 1, ['simulator:run']);
+        $this->withToken($otherKey)->postJson($api, $input)->assertForbidden();
+        $this->postJson('/api/v1/workspaces/'.$other->id.'/simulator', $input)->assertNotFound();
+        $viewer = User::create(['name' => 'Viewer', 'email' => 'viewer@example.invalid', 'password' => 'test-password']);
+        DB::table('memberships')->insert(['workspace_id' => $workspace->id, 'user_id' => $viewer->id, 'role' => 'viewer']);
+        $this->actingAs($viewer)->postJson('/workspaces/'.$workspace->id.'/simulator', $input)->assertForbidden();
+    }
+
     public function test_developer_inventory_and_write_scopes_are_isolated(): void
     {
         [$owner, $workspace, $source, $destination, $definition, $rule] = $this->setupPipeline();

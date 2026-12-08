@@ -20,3 +20,5 @@ Error responses preserve the existing Laravel JSON message and validation errors
 Verification: targeted feature test passed (74 assertions); Pint 132 files, Larastan, TypeScript and Vite build passed. P3 main 191e788 CI passed. See ROADMAP.md for remaining P4 work.
 
 Final MariaDB + Redis: 57 tests / 810 assertions, no skips. CI for this revision is pending. No production deployment.
+
+POST /api/v1/workspaces/{workspace}/simulator requires simulator:run. See [simulator input and limits](SIMULATOR.md). It is a read-only projection, not a live action. Existing keys do not gain this scope automatically.

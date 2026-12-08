@@ -16,6 +16,7 @@ use App\Modules\Identity\Presentation\WorkspaceController;
 use App\Modules\Ingestion\Presentation\ManualController;
 use App\Modules\Ingestion\Presentation\SourceController;
 use App\Modules\Scheduling\Presentation\ScheduleController;
+use App\Modules\Simulator\Presentation\SimulatorController;
 use App\Modules\Templates\Presentation\TemplateController;
 use Illuminate\Support\Facades\Route;
 
@@ -29,6 +30,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [SessionController::class, 'destroy'])->name('logout');
     Route::get('/workspaces', [WorkspaceController::class, 'index'])->name('workspaces.index');
     Route::get('/workspaces/{workspace}', [WorkspaceController::class, 'show'])->name('workspaces.show');
+    Route::get('/workspaces/{workspace}/simulator', [SimulatorController::class, 'index'])->name('simulator.index');
+    Route::post('/workspaces/{workspace}/simulator', [SimulatorController::class, 'run'])->middleware('throttle:10,1');
     Route::get('/workspaces/{workspace}/schedules', [ScheduleController::class, 'index'])->name('schedules.index');
     Route::post('/workspaces/{workspace}/schedules', [ScheduleController::class, 'store'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/schedules/{schedule}/toggle', [ScheduleController::class, 'toggle']);
