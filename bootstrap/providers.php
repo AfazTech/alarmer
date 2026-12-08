@@ -2,6 +2,7 @@
 
 use App\Modules\Adapters\AdaptersServiceProvider;
 use App\Modules\Alerts\AlertsServiceProvider;
+use App\Modules\Contacts\ContactsServiceProvider;
 use App\Modules\Delivery\DeliveryServiceProvider;
 use App\Modules\Identity\IdentityServiceProvider;
 use App\Modules\Ingestion\IngestionServiceProvider;
@@ -16,6 +17,7 @@ return [
     IngestionServiceProvider::class,
     AdaptersServiceProvider::class,
     DeliveryServiceProvider::class,
+    ContactsServiceProvider::class,
     RulesServiceProvider::class,
     AlertsServiceProvider::class,
     SchedulingServiceProvider::class,

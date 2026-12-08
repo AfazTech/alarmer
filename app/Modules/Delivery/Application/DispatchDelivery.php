@@ -10,6 +10,7 @@ use App\Modules\Templates\Domain\Renderer;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -176,6 +177,10 @@ final class DispatchDelivery
                 return;
             }
         }
+        if (($payload['interactive'] ?? false) && count($members) === 1 && $delivery->phase === 'firing' && in_array($destination->channel, ['telegram', 'bale', 'email'], true)) {
+            $payload['action_url'] = URL::temporarySignedRoute('alerts.ack-link', now()->addDay(), ['workspace' => $workspace, 'alert' => $delivery->alert_id, 'nonce' => bin2hex(random_bytes(16))]);
+        }
+        unset($payload['interactive']);
         try {
             $outcome = $this->provider->send($destination->channel, $config, $payload, $batch);
         } catch (Throwable) {

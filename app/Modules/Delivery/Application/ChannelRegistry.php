@@ -42,6 +42,18 @@ final class ChannelRegistry
 
     public static function message(array $payload): string
     {
+        $body = self::baseMessage($payload);
+        if (isset($payload['action_url'])) {
+            $link = "\nAcknowledge: ".$payload['action_url'];
+
+            return mb_substr($body, 0, max(0, 4000 - mb_strlen($link))).$link;
+        }
+
+        return $body;
+    }
+
+    private static function baseMessage(array $payload): string
+    {
         if (isset($payload['rendered']['body'])) {
             return $payload['rendered']['body'];
         }

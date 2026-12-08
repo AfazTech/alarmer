@@ -170,7 +170,7 @@ final class AlertController
         })->where('d.workspace_id', $workspace)->where('d.alert_id', $alert->id)->select('d.id', 't.name', 't.channel', 'd.state', 'd.attempt_count', 'd.max_attempts', 'd.due_at', 'd.step_key', 'd.phase', 'd.stop_on_ack', 'd.respect_silence')->orderBy('d.id')->get();
         $attempts = DB::table('delivery_attempts as a')->join('deliveries as d', function ($join): void {
             $join->on('a.workspace_id', '=', 'd.workspace_id')->on('a.delivery_id', '=', 'd.id');
-        })->where('d.workspace_id', $workspace)->where('d.alert_id', $alert->id)->select('a.id', 'a.delivery_id', 'a.number', 'a.state', 'a.error_code', 'a.provider_id', 'a.provider_instance_id', 'a.provider_revision', 'a.batch_key', 'a.started_at', 'a.finished_at')->orderByDesc('a.id')->paginate(25, pageName: 'attempts')->withQueryString();
+        })->where('d.workspace_id', $workspace)->where('d.alert_id', $alert->id)->select('a.id', 'a.delivery_id', 'a.number', 'a.state', 'a.error_code', 'a.provider_id', 'a.provider_instance_id', 'a.provider_revision', 'a.receipt_state', 'a.receipt_at', 'a.batch_key', 'a.started_at', 'a.finished_at')->orderByDesc('a.id')->paginate(25, pageName: 'attempts')->withQueryString();
 
         $group = $alert->group_id ? DB::table('alerts')->where('workspace_id', $workspace)->where('group_id', $alert->group_id)->select('id', 'title', 'state', 'severity')->orderBy('id')->paginate(25, pageName: 'group')->withQueryString() : null;
 

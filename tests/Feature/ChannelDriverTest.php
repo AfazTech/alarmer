@@ -88,7 +88,7 @@ class ChannelDriverTest extends TestCase
             $result = app(Provider::class)->send($channel, $config, $payload, 'delivery-'.$channel);
             $this->assertSame('accepted', $result->state);
             $this->assertSame(['https://gateway.example.invalid/send', $token, ['schema_version' => '1.0', 'channel' => $channel, 'delivery_id' => 'delivery-'.$channel, 'target' => $target, 'message' => 'Network incident'], 'delivery-'.$channel], end($transport->calls));
-            $this->assertFalse($caps[$channel]['receipts']);
+            $this->assertTrue($caps[$channel]['receipts']);
             $this->assertSame(['body' => 'Link down'], Renderer::render([$channel => '{{ event.title }}'], $channel, $payload));
             $oversize = array_replace($payload, ['rendered' => ['body' => str_repeat('x', $caps[$channel]['max_body'] + 1)]]);
             $this->assertSame('permanent_failure', app(Provider::class)->send($channel, $config, $oversize, 'oversize')->state);

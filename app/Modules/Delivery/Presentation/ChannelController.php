@@ -18,7 +18,7 @@ final class ChannelController
     {
         abort_unless($this->access->allows($request->user(), $workspace, MembershipRole::Owner, MembershipRole::Admin), 403);
         $capabilities = $this->channels->capabilities();
-        $destinations = DB::table('destinations')->where('workspace_id', $workspace)->select('id', 'name', 'channel', 'enabled', 'interval_seconds', 'provider_instance_id')->orderBy('name')->orderBy('id')->paginate(25);
+        $destinations = DB::table('destinations')->where('workspace_id', $workspace)->select('id', 'name', 'channel', 'enabled', 'interval_seconds', 'provider_instance_id', 'verified_at', 'verified_provider_revision')->orderBy('name')->orderBy('id')->paginate(25);
         $smtpConfigured = config('mail.default') === 'smtp' && (bool) config('mail.mailers.smtp.host') && (bool) config('mail.from.address');
         $destinations->through(function ($destination) use ($smtpConfigured, $workspace) {
             $last = DB::table('deliveries')->where('workspace_id', $workspace)->where('destination_id', $destination->id)->orderByDesc('updated_at')->orderByDesc('id')->first(['state', 'updated_at']);
@@ -29,6 +29,9 @@ final class ChannelController
                     $destination->configuration_status = 'provider_paused';
                 }
             }
+            $revision = $destination->provider_instance_id ? DB::table('provider_instances')->where('workspace_id', $workspace)->where('id', $destination->provider_instance_id)->value('revision') : null;
+            $destination->verified = $destination->verified_at !== null && (string) $revision === (string) $destination->verified_provider_revision;
+            $destination->last_probe = DB::table('destination_probes')->where('workspace_id', $workspace)->where('destination_id', $destination->id)->orderByDesc('created_at')->orderByDesc('id')->first(['state', 'expires_at']);
             $destination->last_delivery = $last;
 
             return $destination;

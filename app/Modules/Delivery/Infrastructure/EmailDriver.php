@@ -18,7 +18,7 @@ final class EmailDriver implements ChannelDriver
 
     public function capabilities(): array
     {
-        return ['provider' => 'installation_smtp', 'target' => 'email_address', 'max_body' => 16384, 'authentication' => 'installation', 'inbound' => false, 'interactive' => false, 'receipts' => false, 'test_mode' => 'preview'];
+        return ['provider' => 'installation_smtp', 'target' => 'email_address', 'max_body' => 16384, 'authentication' => 'installation', 'inbound' => false, 'interactive' => true, 'receipts' => false, 'test_mode' => 'verification_probe'];
     }
 
     public function configuration(array $input): array

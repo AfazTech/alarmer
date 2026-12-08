@@ -5,6 +5,7 @@ namespace App\Modules\Ingestion\Application;
 use App\Modules\Adapters\Application\Adapters;
 use App\Modules\Ingestion\Domain\CanonicalEvent;
 use App\Modules\Ingestion\Domain\InboundMessage;
+use App\Modules\Ingestion\Domain\TelegramUpdate;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -23,6 +24,24 @@ final class AcceptEvent
             $source = DB::table('sources')->where('id', $sourceId)->lockForUpdate()->first();
             abort_unless($source && $source->enabled && $source->transport === $transport && hash_equals($source->token_hash, hash('sha256', $token)), 401);
             [$data, $revision] = $this->adapters->normalize($source->workspace_id, $source->id, $transport, $raw);
+
+            return $this->persist($source, $raw, $data, $revision);
+        }, 3);
+    }
+
+    public function acceptTelegram(string $sourceId, ?string $token, string $raw): array
+    {
+        abort_unless(is_string($token) && preg_match('/^als_[a-f0-9]{64}$/D', $token), 401);
+        abort_if(strlen($raw) > CanonicalEvent::MAX_BYTES, 413);
+
+        return DB::transaction(function () use ($sourceId, $token, $raw): array {
+            $source = DB::table('sources')->where('id', $sourceId)->lockForUpdate()->first();
+            abort_unless($source && $source->enabled && $source->transport === 'telegram' && hash_equals($source->token_hash, hash('sha256', $token)), 401);
+            $envelope = TelegramUpdate::envelope($raw);
+            if ($envelope === null) {
+                return ['ignored' => true];
+            }
+            [$data, $revision] = $this->adapters->normalize($source->workspace_id, $source->id, 'telegram', $envelope);
 
             return $this->persist($source, $raw, $data, $revision);
         }, 3);

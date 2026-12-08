@@ -4,6 +4,7 @@ namespace App\Modules\Rules\Application;
 
 use App\Contracts\WorkspaceAuthorization;
 use App\Models\User;
+use App\Modules\Contacts\Application\Directory;
 use App\Modules\Identity\Application\Audit;
 use App\Modules\Identity\Domain\MembershipRole;
 use App\Modules\Rules\Domain\Conditions;
@@ -112,6 +113,11 @@ final class Rules
             DB::table('workspaces')->where('id', $workspace)->lockForUpdate()->first();
             $this->authorize($actor, $workspace);
             abort_unless(DB::table('sources')->where('workspace_id', $workspace)->where('id', $source)->exists(), 422, 'Invalid source.');
+            foreach (LinearPolicy::compile($definition) as $step) {
+                if ($recipient = $step['recipient']) {
+                    abort_unless(DB::table(Directory::TABLES[$recipient['kind']])->where('workspace_id', $workspace)->where('id', $recipient['id'])->exists(), 422, 'Invalid recipient.');
+                }
+            }
             abort_unless(DB::table('destinations')->where('workspace_id', $workspace)->whereIn('id', $destinations)->count() === count($destinations), 422, 'Invalid destination.');
             $revision = 1;
             if ($ruleId === null) {

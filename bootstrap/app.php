@@ -13,7 +13,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [HandleInertiaRequests::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['token', 'target', 'endpoint', 'definition', 'payload', 'context', 'message', 'title', 'resource', 'external_alert_id']);
+        $exceptions->dontFlash(['token', 'target', 'endpoint', 'definition', 'payload', 'context', 'message', 'title', 'resource', 'external_alert_id', 'verification_code']);
         $exceptions->shouldRenderJsonWhen(fn (Request $request, Throwable $e): bool => $request->is('api/*') || $request->expectsJson());
     })
     ->create();

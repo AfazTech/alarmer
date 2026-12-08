@@ -2,10 +2,14 @@
 
 use App\Http\Controllers\ReadinessController;
 use App\Modules\Adapters\Presentation\AdapterController;
+use App\Modules\Alerts\Presentation\ActionLinkController;
 use App\Modules\Alerts\Presentation\AlertController;
 use App\Modules\Alerts\Presentation\MaintenanceController;
+use App\Modules\Contacts\Presentation\DirectoryController;
 use App\Modules\Delivery\Presentation\ChannelController;
+use App\Modules\Delivery\Presentation\ProbeController;
 use App\Modules\Delivery\Presentation\ProviderController;
+use App\Modules\Delivery\Presentation\ReceiptController;
 use App\Modules\Identity\Presentation\MemberController;
 use App\Modules\Identity\Presentation\SessionController;
 use App\Modules\Identity\Presentation\WorkspaceController;
@@ -48,11 +52,20 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/workspaces/{workspace}/maintenance/{window}/toggle', [MaintenanceController::class, 'toggle']);
     Route::get('/workspaces/{workspace}/providers', [ProviderController::class, 'index'])->name('providers.index');
     Route::post('/workspaces/{workspace}/providers', [ProviderController::class, 'store'])->middleware('throttle:30,1');
+    Route::post('/workspaces/{workspace}/providers/{provider}/receipt-token', [ReceiptController::class, 'rotate'])->middleware('throttle:10,1');
     Route::post('/workspaces/{workspace}/providers/{provider}/rotate', [ProviderController::class, 'rotate'])->middleware('throttle:15,1');
     Route::post('/workspaces/{workspace}/providers/{provider}/toggle', [ProviderController::class, 'toggle'])->middleware('throttle:30,1');
     Route::post('/workspaces/{workspace}/providers/{provider}/configure', [ProviderController::class, 'configure'])->middleware('throttle:30,1');
+    Route::get('/workspaces/{workspace}/directory', [DirectoryController::class, 'index'])->name('directory.index');
+    Route::post('/workspaces/{workspace}/directory/{kind}', [DirectoryController::class, 'store'])->whereIn('kind', ['contact', 'group', 'rotation'])->middleware('throttle:30,1');
+    Route::post('/workspaces/{workspace}/directory/{kind}/{id}', [DirectoryController::class, 'update'])->whereIn('kind', ['contact', 'group', 'rotation'])->middleware('throttle:30,1');
+    Route::post('/workspaces/{workspace}/rotations/{rotation}/overrides', [DirectoryController::class, 'override'])->middleware('throttle:30,1');
+    Route::post('/workspaces/{workspace}/destinations/{destination}/probe', [ProbeController::class, 'issue'])->middleware('throttle:10,1');
+    Route::post('/workspaces/{workspace}/destinations/{destination}/verify', [ProbeController::class, 'confirm'])->middleware('throttle:30,1');
     Route::get('/workspaces/{workspace}/channels', [ChannelController::class, 'index'])->name('channels.index');
     Route::get('/workspaces/{workspace}/alerts', [AlertController::class, 'index'])->name('alerts.index');
+    Route::get('/workspaces/{workspace}/alerts/{alert}/ack-link/{nonce}', [ActionLinkController::class, 'confirm'])->middleware(['signed', 'throttle:30,1'])->name('alerts.ack-link');
+    Route::post('/workspaces/{workspace}/alerts/{alert}/ack-link/{nonce}', [ActionLinkController::class, 'apply'])->middleware(['signed', 'throttle:30,1']);
     Route::get('/workspaces/{workspace}/alerts/{alert}', [AlertController::class, 'show'])->name('alerts.show');
     Route::post('/workspaces/{workspace}/alerts/{alert}/resolve', [AlertController::class, 'resolve'])->name('alerts.resolve');
     Route::post('/workspaces/{workspace}/alerts/{alert}/actions/{action}', [AlertController::class, 'action'])->whereIn('action', ['acknowledge', 'silence', 'unsilence'])->middleware('throttle:30,1');

@@ -62,26 +62,30 @@ final class LinearPolicy
                 self::fields($node, ['id', 'kind', 'seconds', 'next']);
                 $offset += self::integer($node['seconds'] ?? null, 1, self::MAX_DELAY);
             } elseif ($kind === 'notification') {
-                self::fields($node, ['id', 'kind', 'destinations', 'next', 'stop_on_ack', 'respect_silence', 'repeat', 'fallback', 'template', 'template_version_id']);
-                $destinations = $node['destinations'] ?? null;
+                self::fields($node, ['id', 'kind', 'destinations', 'next', 'stop_on_ack', 'respect_silence', 'repeat', 'fallback', 'template', 'template_version_id', 'recipient', 'interactive']);
+                $recipient = $node['recipient'] ?? null;
+                if ($recipient !== null && (! is_array($recipient) || array_diff(array_keys($recipient), ['kind', 'id']) || ! in_array($recipient['kind'] ?? null, ['contact', 'group', 'rotation'], true) || ! is_string($recipient['id'] ?? null) || ! preg_match('/^[0-9A-HJKMNP-TV-Z]{26}$/Di', $recipient['id']) || isset($node['destinations']))) {
+                    self::invalid('Choose destinations or one valid recipient reference.');
+                }
+                $destinations = $recipient === null ? ($node['destinations'] ?? null) : [null];
                 if (! is_array($destinations) || ! array_is_list($destinations) || count($destinations) < 1 || count($destinations) > 10) {
                     self::invalid('Expected 1 to 10 destinations per notification.');
                 }
                 foreach ($destinations as $destination) {
-                    if (! is_string($destination) || ! preg_match('/^[0-9A-HJKMNP-TV-Z]{26}$/Di', $destination)) {
+                    if ($recipient === null && (! is_string($destination) || ! preg_match('/^[0-9A-HJKMNP-TV-Z]{26}$/Di', $destination))) {
                         self::invalid('Invalid destination ID.');
                     }
                 }
-                if (count(array_unique(array_map('strtoupper', $destinations))) !== count($destinations)) {
+                if ($recipient === null && count(array_unique(array_map('strtoupper', $destinations))) !== count($destinations)) {
                     self::invalid('Duplicate destination.');
                 }
-                foreach (['stop_on_ack', 'respect_silence'] as $flag) {
+                foreach (['stop_on_ack', 'respect_silence', 'interactive'] as $flag) {
                     if (array_key_exists($flag, $node) && ! is_bool($node[$flag])) {
                         self::invalid('Policy flags must be booleans.');
                     }
                 }
                 $fallback = $node['fallback'] ?? null;
-                if ($fallback !== null && (! is_string($fallback) || ! preg_match('/^[0-9A-HJKMNP-TV-Z]{26}$/Di', $fallback) || in_array(strtoupper($fallback), array_map('strtoupper', $destinations), true))) {
+                if ($fallback !== null && (! is_string($fallback) || ! preg_match('/^[0-9A-HJKMNP-TV-Z]{26}$/Di', $fallback) || ($recipient !== null || in_array(strtoupper($fallback), array_map('strtoupper', $destinations), true)))) {
                     self::invalid('Fallback must be a distinct destination.');
                 }
                 $count = 1;
@@ -103,8 +107,8 @@ final class LinearPolicy
                 }
                 for ($i = 0; $i < $count; $i++) {
                     foreach ($destinations as $destination) {
-                        $steps[] = ['key' => $id.':'.$i.$suffix, 'destination' => $destination, 'fallback' => $fallback, 'offset' => $offset + $i * $interval, 'stop_on_ack' => $node['stop_on_ack'] ?? false, 'respect_silence' => $node['respect_silence'] ?? true, 'guards' => $guards, 'template' => $node['template'] ?? null, 'template_version_id' => $node['template_version_id'] ?? null];
-                        if (count($steps) > 100) {
+                        $steps[] = ['key' => $id.':'.$i.$suffix, 'destination' => $destination, 'recipient' => $recipient, 'interactive' => $node['interactive'] ?? false, 'fallback' => $fallback, 'offset' => $offset + $i * $interval, 'stop_on_ack' => $node['stop_on_ack'] ?? false, 'respect_silence' => $node['respect_silence'] ?? true, 'guards' => $guards, 'template' => $node['template'] ?? null, 'template_version_id' => $node['template_version_id'] ?? null];
+                        if (array_sum(array_map(fn ($step) => $step['recipient'] === null ? 1 : 10, $steps)) > 100) {
                             self::invalid('At most 100 candidate logical sends per alert.');
                         }
                     }

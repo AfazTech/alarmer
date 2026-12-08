@@ -25,6 +25,14 @@ final class IngressController
         return $this->receive($request, $source, $channel);
     }
 
+    public function telegram(Request $request, string $source): JsonResponse
+    {
+        abort_unless($request->isJson(), 415);
+        $result = $this->accept->acceptTelegram($source, $request->header('X-Telegram-Bot-Api-Secret-Token'), $request->getContent());
+
+        return response()->json(['data' => $result], isset($result['ignored']) || $result['duplicate'] ? 200 : 202)->header('Cache-Control', 'no-store');
+    }
+
     private function receive(Request $request, string $source, string $transport): JsonResponse
     {
         abort_unless($request->isJson(), 415);

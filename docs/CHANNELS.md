@@ -1,6 +1,6 @@
 # P3 outbound channels
 
-Seven internal channel drivers are registered: Telegram, email, HTTPS webhook, Bale, SMS, voice call, and push. The driver contract exposes public capability metadata, configuration validation and send. All current capability declarations indicate that inbound messages, interactive actions and delivery receipts are not yet implemented. Driver registration is internal, not arbitrary tenant code. No new dependencies.
+Seven internal channel drivers are registered: Telegram, email, HTTPS webhook, Bale, SMS, voice call, and push. The driver contract exposes public capability metadata, configuration validation and send. Bot and email channels support opt-in signed acknowledgement links; shared SMS/Call/Push gateways support authenticated terminal delivery receipts. See P3-STATUS.md. Driver registration is internal, not arbitrary tenant code. No new dependencies.
 
 ## Configuration and status
 
@@ -20,4 +20,4 @@ Success: HTTP 2xx with JSON {"accepted":true,"id":"provider-request-id"}. ID mus
 
 Base main 5bc9d7a; isolated Netherlands development environment. SQLite 43 tests / 473 assertions (three intended infra skips); MariaDB and Redis 43 tests / 498 assertions (no skips). Pint 107 files passed; Larastan passed; frontend graph unit test, TypeScript and Vite build passed. Tests verify all seven outbound driver contracts using fake transports, gateway authentication argument and payload, body bounds, endpoint/token/recipient validation, Bale endpoint, encrypted destination persistence and scoped/redacted diagnostics, and routing/rendering of an SMS delivery. Actual external connectivity, live sends and gateway-side behavior were not tested. No production deployment. New CI revision pending.
 
-Remaining: real provider adapters, live health/test-send workflow, reusable provider instances, provider-wide rate limits, isolated workloads, inbound sources, contacts and on-call, callbacks/receipts. P3 first roadmap item remains open because the live test workflow is not yet available.
+Remaining: real provider adapters, live health/test-send workflow, reusable provider instances, provider-wide rate limits, isolated workloads, inbound sources, contacts and on-call, callbacks/receipts. The later verification-test workflow and callback support are implemented; no actual external test has been authorized or performed. See P3-STATUS.md.

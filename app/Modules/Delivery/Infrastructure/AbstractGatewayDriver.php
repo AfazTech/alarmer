@@ -22,7 +22,7 @@ abstract class AbstractGatewayDriver implements ChannelDriver
             'provider' => 'alarmer_https_gateway_v1',
             'target' => $this->channel() === 'push' ? 'device_reference' : 'e164_phone',
             'max_body' => $this->bodyLimit(), 'authentication' => 'bearer',
-            'inbound' => false, 'interactive' => false, 'receipts' => false, 'test_mode' => 'preview',
+            'inbound' => false, 'interactive' => false, 'receipts' => true, 'test_mode' => 'verification_probe',
         ];
     }
 

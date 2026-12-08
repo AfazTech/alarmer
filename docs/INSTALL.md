@@ -27,3 +27,7 @@ Run migrations before starting new workers and scheduler. See [P2 status](P2-STA
 ## Shared providers
 
 Run migrations before starting the new code and restart Horizon workers after upgrade so the delivery-gateway supervisor is active. The scheduler routes SMS, Call and Push delivery jobs to delivery-gateway; other existing delivery jobs keep the delivery queue. See PROVIDERS.md.
+
+## P3 contacts, callbacks and verification
+
+Run migrations before starting this revision. Restart Horizon and scheduler. Configure public HTTPS APP_URL before sending signed acknowledgement links. Use the explicit test-send UI only with an authorized recipient and working provider credentials. See P3-STATUS.md and INBOUND.md.

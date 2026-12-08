@@ -2,6 +2,8 @@
 
 namespace App\Modules\Delivery\Application;
 
+use App\Modules\Alerts\Application\Timeline;
+use App\Modules\Contacts\Application\Directory;
 use App\Modules\Rules\Domain\LinearPolicy;
 use App\Modules\Templates\Application\Templates;
 use Illuminate\Support\Carbon;
@@ -30,15 +32,25 @@ final class DeliveryPlan
         }
         foreach ($plan['steps'] as $step) {
             $template = Templates::snapshot($workspace, $step);
-            DB::table('deliveries')->insert([
-                'id' => (string) Str::ulid(), 'workspace_id' => $workspace, 'alert_id' => $alert,
-                'destination_id' => $step['destination'], 'state' => $step['guards'] === [] ? 'queued' : 'blocked', 'guards' => json_encode($step['guards'], JSON_THROW_ON_ERROR),
-                'priority' => $definition['priority'] ?? 0, 'fallback_destination_id' => $step['fallback'],
-                'step_key' => $step['key'], 'stop_on_ack' => $step['stop_on_ack'], 'respect_silence' => $step['respect_silence'],
-                'payload' => json_encode(['alert_id' => $alert, 'event' => $event] + ($template === null ? [] : ['template' => $template]), JSON_THROW_ON_ERROR),
-                'max_attempts' => $definition['retry']['max_attempts'], 'backoff_seconds' => $definition['retry']['backoff_seconds'],
-                'due_at' => $anchor->copy()->addSeconds($step['offset']), 'created_at' => now(), 'updated_at' => now(),
-            ]);
+            $due = $anchor->copy()->addSeconds($step['offset']);
+            $recipient = $step['recipient'];
+            $destinations = $recipient === null ? [$step['destination']] : Directory::destinations($workspace, $recipient['kind'], $recipient['id'], $due);
+            if ($destinations === [] || count($destinations) > 10) {
+                app(Timeline::class)->record($workspace, $alert, 'policy.recipient_unavailable', details: ['step' => $step['key'], 'reason' => $destinations === [] ? 'no_enabled_destination' : 'recipient_limit']);
+
+                continue;
+            }
+            foreach ($destinations as $destination) {
+                DB::table('deliveries')->insert([
+                    'id' => (string) Str::ulid(), 'workspace_id' => $workspace, 'alert_id' => $alert,
+                    'destination_id' => $destination, 'state' => $step['guards'] === [] ? 'queued' : 'blocked', 'guards' => json_encode($step['guards'], JSON_THROW_ON_ERROR),
+                    'priority' => $definition['priority'] ?? 0, 'fallback_destination_id' => $step['fallback'],
+                    'step_key' => $step['key'], 'stop_on_ack' => $step['stop_on_ack'], 'respect_silence' => $step['respect_silence'],
+                    'payload' => json_encode(['alert_id' => $alert, 'event' => $event] + ($step['interactive'] && ! empty($definition['actions']['acknowledge']) ? ['interactive' => true] : []) + ($template === null ? [] : ['template' => $template]), JSON_THROW_ON_ERROR),
+                    'max_attempts' => $definition['retry']['max_attempts'], 'backoff_seconds' => $definition['retry']['backoff_seconds'],
+                    'due_at' => $due, 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
         }
     }
 

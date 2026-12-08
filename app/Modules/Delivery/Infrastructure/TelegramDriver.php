@@ -19,7 +19,7 @@ class TelegramDriver implements ChannelDriver
 
     public function capabilities(): array
     {
-        return ['provider' => 'telegram_bot', 'target' => 'chat_id', 'max_body' => 4000, 'authentication' => 'bot_token', 'inbound' => false, 'interactive' => false, 'receipts' => false, 'test_mode' => 'preview'];
+        return ['provider' => 'telegram_bot', 'target' => 'chat_id', 'max_body' => 4000, 'authentication' => 'bot_token', 'inbound' => false, 'interactive' => true, 'receipts' => false, 'test_mode' => 'verification_probe'];
     }
 
     public function configuration(array $input): array

@@ -36,6 +36,30 @@ final class InboundChannelsTest extends TestCase
         ], JSON_THROW_ON_ERROR));
     }
 
+    public function test_native_telegram_webhook_checks_secret_and_deduplicates_updates(): void
+    {
+        [$owner, $workspace] = $this->fixture();
+        $source = app(Sources::class)->create($owner, $workspace->id, 'Telegram', 'telegram');
+        $this->rule($owner, $workspace->id, $source['id'], 'message.telegram');
+        $path = '/api/v1/telegram-updates/'.$source['id'];
+        $update = ['update_id' => 101, 'message' => ['message_id' => 7, 'chat' => ['id' => -10012345], 'from' => ['id' => 12345], 'date' => 1796716800, 'text' => 'Link down']];
+        $this->postJson($path, $update)->assertUnauthorized();
+        $this->withToken($source['token'])->postJson($path, $update)->assertUnauthorized();
+        $headers = ['X-Telegram-Bot-Api-Secret-Token' => $source['token']];
+        $receipt = $this->postJson($path, $update, $headers)->assertAccepted()->json('data.id');
+        $this->postJson($path, $update, $headers)->assertOk()->assertJsonPath('data.duplicate', true);
+        $this->postJson($path, ['update_id' => 102, 'callback_query' => ['id' => 'unsupported']], $headers)->assertOk()->assertJsonPath('data.ignored', true);
+        $this->assertDatabaseCount('ingress_events', 1);
+        $this->assertDatabaseHas('ingress_events', ['id' => $receipt, 'external_event_id' => 'telegram:101', 'adapter_revision' => 'telegram:1.0']);
+        $canonical = json_decode(DB::table('ingress_events')->where('id', $receipt)->value('canonical'), true);
+        $this->assertSame('12345', $canonical['metadata']['sender']);
+        $this->assertSame('-10012345', $canonical['metadata']['conversation_id']);
+        $this->assertSame(1, app(OutboxRelay::class)->run());
+        $this->assertDatabaseCount('deliveries', 1);
+        app(Sources::class)->rotate($owner, $workspace->id, $source['id']);
+        $this->postJson($path, $update, $headers)->assertUnauthorized();
+    }
+
     public function test_all_relay_channels_authentication_deduplication_and_routing(): void
     {
         [$owner, $workspace] = $this->fixture();

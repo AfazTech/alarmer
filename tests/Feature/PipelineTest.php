@@ -4,10 +4,14 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Modules\Alerts\Application\ExpireAlerts;
+use App\Modules\Contacts\Application\Directory;
+use App\Modules\Delivery\Application\ChannelRegistry;
 use App\Modules\Delivery\Application\DeliveryRelay;
+use App\Modules\Delivery\Application\DestinationProbes;
 use App\Modules\Delivery\Application\Destinations;
 use App\Modules\Delivery\Application\DispatchDelivery;
 use App\Modules\Delivery\Application\ProviderInstances;
+use App\Modules\Delivery\Application\Receipts;
 use App\Modules\Delivery\Domain\Outcome;
 use App\Modules\Delivery\Domain\Provider;
 use App\Modules\Delivery\Infrastructure\ChannelProvider;
@@ -80,6 +84,140 @@ class PipelineTest extends TestCase
         $this->app->instance(Provider::class, $provider);
 
         return $provider;
+    }
+
+    public function test_destination_verification_and_verified_contact_routing(): void
+    {
+        [$owner, $workspace, , $destination] = $this->setupPipeline();
+        $fake = $this->fake();
+        $probes = app(DestinationProbes::class);
+        $directory = app(Directory::class);
+        $contact = $directory->save($owner, $workspace->id, 'contact', ['name' => 'Verified only', 'members' => [$destination], 'require_verified' => true]);
+        $this->assertSame([], $directory->destinations($workspace->id, 'contact', $contact, now()));
+        $path = '/workspaces/'.$workspace->id.'/destinations/'.$destination;
+        $this->actingAs($owner)->postJson($path.'/probe')->assertUnprocessable();
+        $this->post($path.'/probe', ['confirm_send' => '1'])->assertRedirect();
+        $this->postJson($path.'/probe', ['confirm_send' => '1'])->assertStatus(429);
+        $probe = DB::table('destination_probes')->first();
+        $this->assertSame('queued', $probe->state);
+        $this->assertSame(1, $probes->relay());
+        $this->assertCount(1, $fake->calls);
+        $this->assertMatchesRegularExpression('/^Verification code: [0-9]{8}$/D', $fake->calls[0][2]['event']['message']);
+        $code = substr($fake->calls[0][2]['event']['message'], -8);
+        $this->assertDatabaseHas('destination_probes', ['id' => $probe->id, 'state' => 'accepted', 'challenge_encrypted' => null]);
+        $probes->send($workspace->id, $probe->id);
+        $this->assertCount(1, $fake->calls);
+        $wrong = $code === '00000000' ? '11111111' : '00000000';
+        $this->postJson($path.'/verify', ['verification_code' => $wrong])->assertUnprocessable();
+        $this->assertDatabaseHas('destination_probes', ['id' => $probe->id, 'failed_checks' => 1]);
+        $viewer = User::create(['name' => 'Viewer', 'email' => 'viewer@example.invalid', 'password' => 'test-password']);
+        DB::table('memberships')->insert(['workspace_id' => $workspace->id, 'user_id' => $viewer->id, 'role' => 'viewer']);
+        $this->actingAs($viewer)->postJson($path.'/verify', ['verification_code' => $code])->assertForbidden();
+        $this->actingAs($owner)->post($path.'/verify', ['verification_code' => $code])->assertRedirect();
+        $this->postJson($path.'/verify', ['verification_code' => $code])->assertUnprocessable();
+        $this->assertDatabaseHas('destination_probes', ['id' => $probe->id, 'state' => 'verified', 'challenge_hash' => null]);
+        $this->assertSame([$destination], $directory->destinations($workspace->id, 'contact', $contact, now()));
+        $this->assertDatabaseCount('deliveries', 0);
+        $this->get('/workspaces/'.$workspace->id.'/channels')->assertOk()->assertDontSee($code);
+    }
+
+    public function test_gateway_receipt_replay_and_provider_scope(): void
+    {
+        [$owner, $workspace, $source, , $definition, $rule] = $this->setupPipeline();
+        $this->fake(new Outcome('accepted', providerId: 'message-123'));
+        $providers = app(ProviderInstances::class);
+        $config = ['name' => 'SMS', 'channel' => 'sms', 'token' => str_repeat('x', 32), 'endpoint' => 'https://gateway.example.invalid/send', 'interval_seconds' => 1];
+        $id = $providers->create($owner, $workspace->id, $config);
+        $other = $providers->create($owner, $workspace->id, $config);
+        $destination = app(Destinations::class)->create($owner, $workspace->id, ['name' => 'SMS', 'channel' => 'sms', 'provider_instance_id' => $id, 'target' => '+12025550123', 'interval_seconds' => 1]);
+        $definition['nodes'][0]['destinations'] = [$destination];
+        app(Rules::class)->publish($owner, $workspace->id, 'Receipts', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'receipt', '2026-12-08T10:00:00Z');
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $delivery = DB::table('deliveries')->first();
+        $receipts = app(Receipts::class);
+        $token = $receipts->rotate($owner, $workspace->id, $id);
+        $otherToken = $receipts->rotate($owner, $workspace->id, $other);
+        $path = '/api/v1/provider-receipts/'.$id;
+        $event = ['event_id' => 'receipt-1', 'delivery_id' => $delivery->id, 'provider_id' => 'message-123', 'state' => 'delivered'];
+        $this->withToken($otherToken)->postJson($path, $event)->assertUnauthorized();
+        $this->postJson('/api/v1/provider-receipts/'.$other, $event)->assertConflict();
+        $this->withToken($token)->postJson($path, $event)->assertAccepted();
+        $this->postJson($path, $event)->assertOk()->assertJsonPath('data.duplicate', true);
+        $this->postJson($path, array_replace($event, ['state' => 'failed']))->assertConflict();
+        $this->postJson($path, array_replace($event, ['event_id' => 'receipt-2', 'state' => 'failed']))->assertConflict();
+        $this->assertDatabaseHas('delivery_attempts', ['delivery_id' => $delivery->id, 'state' => 'accepted', 'receipt_state' => 'delivered']);
+        $this->assertDatabaseCount('provider_receipts', 1);
+        $this->assertSame(1, DB::table('alert_timeline')->where('action', 'delivery.receipt')->count());
+        $new = $receipts->rotate($owner, $workspace->id, $id);
+        $this->postJson($path, $event)->assertUnauthorized();
+        $this->withToken($new)->postJson($path, $event)->assertOk();
+    }
+
+    public function test_signed_acknowledgement_link_requires_permission_and_is_single_use(): void
+    {
+        [$owner, $workspace, $source, , $definition, $rule] = $this->setupPipeline();
+        $fake = $this->fake();
+        $destination = app(Destinations::class)->create($owner, $workspace->id, ['name' => 'Telegram', 'channel' => 'telegram', 'target' => '12345', 'token' => '123456:'.str_repeat('x', 32), 'interval_seconds' => 1]);
+        $definition['actions'] = ['acknowledge' => ['owner']];
+        $definition['nodes'][0]['destinations'] = [$destination];
+        $definition['nodes'][0]['interactive'] = true;
+        app(Rules::class)->publish($owner, $workspace->id, 'Interactive', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'interactive', '2026-12-08T10:00:00Z');
+        $this->assertSame(1, app(DeliveryRelay::class)->run());
+        $url = $fake->calls[0][2]['action_url'];
+        $this->assertStringContainsString('Acknowledge: '.$url, ChannelRegistry::message($fake->calls[0][2]));
+        $viewer = User::create(['name' => 'Viewer', 'email' => 'viewer@example.invalid', 'password' => 'test-password']);
+        DB::table('memberships')->insert(['workspace_id' => $workspace->id, 'user_id' => $viewer->id, 'role' => 'viewer']);
+        $this->actingAs($viewer)->post($url)->assertForbidden();
+        $this->assertDatabaseCount('used_action_links', 0);
+        $this->actingAs($owner)->get($url)->assertOk();
+        $this->assertDatabaseHas('alerts', ['acknowledged_at' => null]);
+        $this->post($url.'&tampered=1')->assertForbidden();
+        $this->post($url)->assertRedirect();
+        $this->post($url)->assertConflict();
+        $this->assertDatabaseHas('alerts', ['acknowledged_by' => $owner->id, 'state' => 'active']);
+        $this->assertDatabaseCount('used_action_links', 1);
+        $this->travel(25)->hours();
+        $this->post($url)->assertForbidden();
+    }
+
+    public function test_contact_group_rotation_override_and_rule_recipient(): void
+    {
+        [$owner, $workspace, $source, $first, $definition, $rule] = $this->setupPipeline();
+        $directory = app(Directory::class);
+        $second = app(Destinations::class)->create($owner, $workspace->id, ['name' => 'Second', 'channel' => 'webhook', 'target' => 'https://example.invalid/second', 'interval_seconds' => 1]);
+        $a = $directory->save($owner, $workspace->id, 'contact', ['name' => 'First', 'members' => [$first]]);
+        $b = $directory->save($owner, $workspace->id, 'contact', ['name' => 'Second', 'members' => [$first, $second]]);
+        $g = $directory->save($owner, $workspace->id, 'group', ['name' => 'Team', 'members' => [$a, $b]]);
+        $this->assertEqualsCanonicalizing([$first, $second], $directory->destinations($workspace->id, 'group', $g, now()));
+        $this->travelTo(now()->startOfMinute());
+        $r = $directory->save($owner, $workspace->id, 'rotation', ['name' => 'Duty', 'members' => [$a, $b], 'starts_at' => now()->toIso8601String(), 'shift_seconds' => 60, 'timezone' => 'Europe/Sofia']);
+        $this->assertSame([$first], $directory->destinations($workspace->id, 'rotation', $r, now()));
+        $this->assertEqualsCanonicalizing([$first, $second], $directory->destinations($workspace->id, 'rotation', $r, now()->addMinute()));
+        $path = '/workspaces/'.$workspace->id;
+        $override = ['contact_id' => $a, 'starts_at' => now()->addMinute()->toIso8601String(), 'ends_at' => now()->addMinutes(2)->toIso8601String()];
+        $this->actingAs($owner)->post($path.'/rotations/'.$r.'/overrides', $override)->assertRedirect();
+        $this->postJson($path.'/rotations/'.$r.'/overrides', $override)->assertUnprocessable();
+        $this->assertSame([$first], $directory->destinations($workspace->id, 'rotation', $r, now()->addMinute()));
+        unset($definition['nodes'][0]['destinations']);
+        $definition['nodes'][0]['recipient'] = ['kind' => 'rotation', 'id' => $r];
+        $definition['nodes'][0]['repeat'] = ['count' => 2, 'interval_seconds' => 60];
+        app(Rules::class)->publish($owner, $workspace->id, 'Rotation', json_encode($definition, JSON_THROW_ON_ERROR), $rule);
+        $this->event($source, 'rotation', '2026-12-08T10:00:00Z');
+        $this->assertDatabaseCount('deliveries', 2);
+        $this->assertSame(2, DB::table('deliveries')->where('destination_id', $first)->count());
+        $directory->save($owner, $workspace->id, 'contact', ['name' => 'First edited', 'members' => [$second]], $a);
+        $this->assertSame(2, DB::table('deliveries')->where('destination_id', $first)->count());
+        $this->get($path.'/directory')->assertOk()->assertSee('Duty')->assertSee('Europe\\/Sofia');
+        $other = Workspace::create(['name' => 'Other']);
+        DB::table('memberships')->insert(['workspace_id' => $other->id, 'user_id' => $owner->id, 'role' => 'owner']);
+        $this->postJson('/workspaces/'.$other->id.'/directory/contact', ['name' => 'Cross tenant', 'members' => [$first]])->assertUnprocessable();
+        $this->postJson('/workspaces/'.$other->id.'/directory/group', ['name' => 'Cross tenant', 'members' => [$a]])->assertUnprocessable();
+        $viewer = User::create(['name' => 'Viewer', 'email' => 'viewer@example.invalid', 'password' => 'test-password']);
+        DB::table('memberships')->insert(['workspace_id' => $workspace->id, 'user_id' => $viewer->id, 'role' => 'viewer']);
+        $this->actingAs($viewer)->get($path.'/directory')->assertForbidden();
+        $this->postJson($path.'/directory/contact', ['name' => 'Denied', 'members' => [$first]])->assertForbidden();
     }
 
     public function test_shared_provider_rate_limit_pause_and_credential_rotation(): void

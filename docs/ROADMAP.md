@@ -26,10 +26,10 @@ Gate: PASSED on 2026-12-07 in the isolated Netherlands MariaDB/Redis test enviro
 Gate: PARTIALLY VERIFIED. All five implementation items are complete; fake-clock escalation, acknowledgement/recovery cancellation, duplicate queue job replay, grouped delivery and advanced graph model round-trip tests passed. Independent concurrent scheduler/worker execution remains unverified (test harness upload was blocked by the tool). Browser interaction testing and GitHub CI for the new revision are pending. P2 is not formally closed. See [P2 evidence](P2-STATUS.md).
 
 ## P3 — Communications and contacts
-- [ ] Add SMS, phone call, Bale and push drivers; explicit capability declarations and configuration/health/test UI. Partial: all seven outbound drivers, capability registry, destination configuration, status and non-sending channel preview implemented/tested; live connectivity/test-send workflow and concrete gateway integrations remain. See [P3 channels](CHANNELS.md).
-- [ ] Add supported inbound email, Telegram, Bale and SMS integrations, plus manual source UI. Partial: authenticated inbound relay endpoints for all four channels, versioned adapters and role-scoped manual event submission are implemented and tested. Direct mailbox/bot/vendor integrations remain pending. See [inbound channels](INBOUND.md).
-- [ ] Implement contacts, verified endpoints, groups, on-call rotations, overrides and calendars.
-- [ ] Implement secure interactive actions and supported delivery receipts.
+- [x] Add SMS, phone call, Bale and push drivers; explicit capability declarations and configuration/health/test UI. See [P3 evidence](P3-STATUS.md).
+- [ ] Add supported inbound email, Telegram, Bale and SMS integrations, plus manual source UI. Partial: native Telegram webhook, authenticated relay endpoints for all four channels, custom mapping and manual submission implemented/tested; direct email/Bale/SMS connectors remain. See [inbound](INBOUND.md).
+- [x] Implement contacts, verified endpoints, groups, on-call rotations, overrides and calendars. See [P3 evidence](P3-STATUS.md).
+- [x] Implement secure interactive actions and supported delivery receipts. See [P3 evidence](P3-STATUS.md).
 - [ ] Complete provider-instance management, rate limits and isolated worker workloads. Partial: workspace-owned reusable bot/gateway providers, encrypted credentials, rotation, pause/resume, shared intervals, dedicated gateway queue and supervisor are implemented and tested. Managed provider catalog, per-provider SMTP, existing-destination migration and real gateway worker load testing remain. See [provider instances](PROVIDERS.md).
 Gate: all seven outbound channel contracts tested with fakes; actual provider live tests only when credentials and explicit authorization are available; callback replay and permission tests pass.
 

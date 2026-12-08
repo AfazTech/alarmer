@@ -18,7 +18,7 @@ final class WebhookDriver implements ChannelDriver
 
     public function capabilities(): array
     {
-        return ['provider' => 'https_webhook', 'target' => 'https_url', 'max_body' => 16384, 'authentication' => 'none', 'inbound' => false, 'interactive' => false, 'receipts' => false, 'test_mode' => 'preview'];
+        return ['provider' => 'https_webhook', 'target' => 'https_url', 'max_body' => 16384, 'authentication' => 'none', 'inbound' => false, 'interactive' => false, 'receipts' => false, 'test_mode' => 'verification_probe'];
     }
 
     public function configuration(array $input): array
